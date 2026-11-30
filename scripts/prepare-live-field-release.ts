@@ -2,6 +2,7 @@ import { mkdir, rename, rm, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getPsuHall, getPsuMealPeriod, sourceDateFromIso } from "../infrastructure/psu/constants.ts";
 import { PsuIngestionPipeline } from "../infrastructure/psu/ingestion-pipeline.ts";
+import { isPsuFailureFixtureAuthorized } from "../infrastructure/psu/menu-failure-fixture.ts";
 import { parsePsuMealOptionsHtml, PsuMenuStructureError } from "../infrastructure/psu/menu-parser.ts";
 import {
   buildReleaseQueries,
@@ -60,6 +61,13 @@ for (const hallId of PSU_RELEASE_HALL_IDS) {
 
 const queries = buildReleaseQueries(serviceDate, mealsByHall);
 pipeline = new PsuIngestionPipeline(retriever, store, {
+  retainMenuFailureFixture: isPsuFailureFixtureAuthorized(serviceDate, process.env) ? async (fixture) => {
+    const directory = path.resolve("work/psu-failure-fixture");
+    await mkdir(directory, { recursive: true });
+    const temporary = path.join(directory, "menu.tmp");
+    await writeFile(temporary, fixture, { flag: "wx", mode: 0o600 });
+    await rename(temporary, path.join(directory, "menu.sanitized.html"));
+  } : undefined,
   policy: {
     menuFreshForMs: 18 * 60 * 60 * 1_000,
     lastKnownGoodForMs: 48 * 60 * 60 * 1_000,

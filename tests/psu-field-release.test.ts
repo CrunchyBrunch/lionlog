@@ -72,12 +72,14 @@ test("producer retains the structure diagnostic when a matching saved snapshot i
       const accountingPath = path.join(root, "accounting.json");
       const productionRef = "refs/heads/production/daily-menus";
       const result = spawnSync(process.execPath, ["--experimental-strip-types",
-        "--import=./tests/fixtures/psu/producer-fetch-fixture.mjs", "scripts/prepare-live-field-release.ts",
+        "--import=" + new URL("./fixtures/psu/producer-fetch-fixture.mjs", import.meta.url).href,
+        path.resolve("scripts/prepare-live-field-release.ts"),
         "--date=2026-11-08", `--cache-dir=${cacheDirectory}`, `--report=${reportPath}`],
-      { cwd: process.cwd(), encoding: "utf8", env: { ...process.env, ...authorizedEnvironment,
+      { cwd: root, encoding: "utf8", env: { ...process.env, ...authorizedEnvironment,
         LIONLOG_TEST_SHAPE: "fallback", GITHUB_REF: productionRef,
         GITHUB_WORKFLOW_REF: `CrunchyBrunch/lionlog/.github/workflows/build-live-menu-artifact.yml@${productionRef}`,
-        GITHUB_RUN_ID: "123", LIONLOG_REFRESH_MODE: "automatic", LIONLOG_REFRESH_OPPORTUNITY: "recovery",
+        GITHUB_RUN_ID: "123", LIONLOG_REFRESH_MODE: "automatic", LIONLOG_REFRESH_OPPORTUNITY: corrupt ? "primary" : "recovery",
+        LIONLOG_PSU_FAILURE_FIXTURE_SLOT: "2026-11-08:" + "a".repeat(40),
         LIONLOG_REFRESH_ACTIVATION: "ENABLE_AUTOMATIC_LIONLOG_REFRESH",
         LIONLOG_REFRESH_SOURCE_AUTHORIZATION: "I_APPROVE_AUTOMATIC_PSU_REQUESTS",
         LIONLOG_PRODUCTION_REF: productionRef, LIONLOG_PRODUCTION_SHA: "a".repeat(40),
@@ -103,6 +105,13 @@ test("producer retains the structure diagnostic when a matching saved snapshot i
       assert.equal(accounting.upstreamAttempts, 7);
       assert.equal(accounting.outcome, "structural-failure");
       assert.equal(existsSync(reportPath), false);
+      const failureFixturePath = path.join(root, "work/psu-failure-fixture/menu.sanitized.html");
+      assert.equal(existsSync(failureFixturePath), corrupt);
+      if (corrupt) {
+        const fixture = await readFile(failureFixturePath, "utf8");
+        assert.match(fixture, /SANITIZED SYNTHETIC FAILURE FIXTURE/);
+        assert.doesNotMatch(fixture, /PRIVATE_SENTINEL_NEVER_LOG|ECHO_KEY/);
+      }
     } finally {
       await rm(root, { recursive: true, force: true });
     }
