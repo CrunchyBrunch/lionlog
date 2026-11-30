@@ -1,5 +1,6 @@
 import type { MenuQuery } from "../../domain/dining.ts";
 import { getPsuHall, getPsuMealPeriod, sourceDateFromIso } from "./constants.ts";
+import { buildPsuMenuFailureFixture } from "./menu-failure-fixture.ts";
 import { parsePsuMenuHtml, PsuMenuStructureError } from "./menu-parser.ts";
 import { parsePsuNutritionHtml, type ParsedPsuNutrition } from "./nutrition-parser.ts";
 import type { PsuHttpRetriever } from "./retriever.ts";
@@ -55,6 +56,7 @@ export interface PsuIngestionReport {
 }
 
 export interface PsuIngestionPipelineOptions {
+  readonly retainMenuFailureFixture?: (fixture: string) => Promise<void>;
   readonly policy?: PsuIngestionPolicy;
   readonly now?: () => Date;
   readonly maximumStationsPerQuery?: number;
@@ -70,6 +72,8 @@ export interface PsuIngestionTelemetry {
 }
 
 export class PsuIngestionPipeline {
+  private readonly retainMenuFailureFixture?: PsuIngestionPipelineOptions["retainMenuFailureFixture"];
+  private attemptedFailureFixture = false;
   private readonly retriever: PsuHttpRetriever;
   private readonly store: PsuSnapshotStore;
   private readonly policy: PsuIngestionPolicy;
@@ -88,6 +92,7 @@ export class PsuIngestionPipeline {
     options: PsuIngestionPipelineOptions = {},
   ) {
     this.retriever = retriever;
+    this.retainMenuFailureFixture = options.retainMenuFailureFixture;
     this.store = store;
     this.policy = options.policy ?? defaultPsuIngestionPolicy;
     this.now = options.now ?? (() => new Date());
@@ -148,11 +153,26 @@ export class PsuIngestionPipeline {
       sourceMeal: period.sourceValue,
       sourceCampusId: hall.sourceCampusId,
     });
-    const parsedMenu = parsePsuMenuHtml(menuResponse.html, {
+    const context = {
       sourceCampusId: hall.sourceCampusId,
       sourceDate,
       sourceMeal: period.sourceValue,
-    });
+    };
+    let parsedMenu: ReturnType<typeof parsePsuMenuHtml>;
+    try {
+      parsedMenu = parsePsuMenuHtml(menuResponse.html, context);
+    } catch (error) {
+      if (error instanceof PsuMenuStructureError && this.retainMenuFailureFixture && !this.attemptedFailureFixture) {
+        this.attemptedFailureFixture = true;
+        try {
+          const fixture = buildPsuMenuFailureFixture(menuResponse.html, context, error.counts);
+          if (fixture !== null) await this.retainMenuFailureFixture(fixture);
+        } catch {
+          // Fixture retention is best effort. The same failure still reaches the saved snapshot fallback.
+        }
+      }
+      throw error;
+    }
     const itemCount = parsedMenu.stations.reduce((total, station) => total + station.items.length, 0);
     if (parsedMenu.stations.length > this.maximumStationsPerQuery) {
       throw new Error("PSU menu exceeded the release station bound.");

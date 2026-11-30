@@ -15,6 +15,7 @@ import {
   type PsuSnapshotStore,
 } from "../infrastructure/psu/snapshot-store.ts";
 import { parsePsuNutritionHtml } from "../infrastructure/psu/nutrition-parser.ts";
+import { PsuMenuStructureError } from "../infrastructure/psu/menu-parser.ts";
 
 const fixtureDirectory = path.resolve("tests/fixtures/psu");
 const now = new Date("2026-08-31T16:00:00.000Z");
@@ -49,6 +50,38 @@ test("two representative hall/meal fixtures produce validated live snapshots", a
   assert.equal(item.nutrition.additional.sodiumMg, 610.5);
   assert.equal(item.ingredients, "Vegetables, broth, herbs.");
   assert.deepEqual(item.allergens, ["dairy", "soy", "wheat-gluten"]);
+});
+
+test("failure fixture runs at most once before fallback and cannot replace the original failure", async () => {
+  const order: string[] = [];
+  const html = await fixture("menu-east-lunch.sanitized.html");
+  const controls = html.slice(0, html.indexOf("<details"));
+  const retriever = new PsuHttpRetriever({
+    fetchImpl: async (input) => {
+      order.push("menu");
+      return htmlResponse(controls + "<main>PRIVATE_SOURCE_TEXT</main>", String(input));
+    },
+    minimumIntervalMs: 0,
+    jitterMs: 0,
+  });
+  const store = new MemoryPsuSnapshotStore();
+  store.readMenu = async () => { order.push("fallback"); return null; };
+  const pipeline = new PsuIngestionPipeline(retriever, store, {
+    retainMenuFailureFixture: async (fixture) => {
+      order.push("fixture");
+      assert.doesNotMatch(fixture, /PRIVATE_SOURCE_TEXT/);
+      throw new Error("PRIVATE_WRITER_ERROR");
+    },
+  });
+  for (let i = 0; i < 2; i++) {
+    const result = await pipeline.run(eastLunchQuery);
+    assert.equal(result.state, "unavailable");
+    assert.ok(result.error instanceof PsuMenuStructureError);
+    assert.doesNotMatch(result.error.message, /PRIVATE/);
+  }
+  assert.deepEqual(order, ["menu", "fixture", "fallback", "menu", "fallback"]);
+  assert.equal(retriever.requestCount, 2);
+  assert.equal(pipeline.telemetry.completedQueries, 0);
 });
 
 test("a repeated ingestion reuses cached nutrition while refreshing the menu", async () => {

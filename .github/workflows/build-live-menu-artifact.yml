@@ -147,6 +147,7 @@ jobs:
           LIONLOG_REMAINING_REQUESTS: ${{ steps.refresh-preflight.outputs.remaining_requests }}
           LIONLOG_REFRESH_OPPORTUNITY: ${{ steps.refresh-preflight.outputs.opportunity }}
           LIONLOG_REFRESH_ACCOUNTING_PATH: work/psu-field-release/refresh-accounting.json
+          LIONLOG_PSU_FAILURE_FIXTURE_SLOT: ${{ vars.LIONLOG_PSU_FAILURE_FIXTURE_SLOT }}
         run: >-
           npm run prepare:psu-field-release --
           --date="$SERVICE_DATE"
@@ -174,6 +175,20 @@ jobs:
         with:
           path: work/psu-field-release-cache/lionlog.psu-nutrition.v2
           key: lionlog-psu-nutrition-v2-psu-html-v2-${{ inputs.service_date }}-${{ github.run_id }}
+      - name: Retain the authorized synthetic failure fixture
+        if: >-
+          !cancelled() && steps.ingestion.outcome == 'failure' &&
+          inputs.refresh_mode == 'primary' && github.run_attempt == 1 &&
+          vars.LIONLOG_PSU_FAILURE_FIXTURE_SLOT == format('{0}:{1}', inputs.service_date, github.sha) &&
+          hashFiles('work/psu-failure-fixture/menu.sanitized.html') != ''
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: lionlog-psu-failure-fixture-${{ github.run_id }}-${{ github.run_attempt }}
+          path: work/psu-failure-fixture/menu.sanitized.html
+          if-no-files-found: error
+          retention-days: 1
       - name: Fail closed before publication when ingestion failed
         if: always() && steps.ingestion.outcome != 'success'
         run: exit 1
