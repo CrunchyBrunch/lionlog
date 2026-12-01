@@ -372,7 +372,7 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
               {displayMenu.source.warning && `${displayMenu.source.warning} `}
               {displayMenu.source.completeness === "partial" && (
                 <strong>
-                  This snapshot is partial: {displayMenu.source.omittedObservationCount} source item was omitted because PSU did not provide a trustworthy display name.{" "}
+                  This snapshot is partial: {displayMenu.source.omittedObservationCount} {displayMenu.source.omittedObservationCount === 1 ? "source item was" : "source items were"} omitted because PSU did not provide a trustworthy display name.{" "}
                 </strong>
               )}
               {displayMenu.source.sourceUrl && (

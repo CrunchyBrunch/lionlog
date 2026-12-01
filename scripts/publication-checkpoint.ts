@@ -5,7 +5,8 @@ import {
   TARGET_BASE_PATH,
   TARGET_ORIGIN,
 } from "../infrastructure/publication/release-contract.ts";
-import { branchFromProductionRef, validateKnownGoodReceipt } from "./supported-pages-release.ts";
+import { BOUNDED_NAME_OMISSION_POLICY } from "../infrastructure/publication/standing-policy.ts";
+import { assertStandingReceiptMatchesManifest, branchFromProductionRef, validateKnownGoodReceipt } from "./supported-pages-release.ts";
 import { validatePublicationReleaseManifest, PROMOTION_WORKFLOW_ID } from "../infrastructure/publication/release-contract.ts";
 import { collectPagesAttemptHistory } from "./collect-pages-attempt-history.ts";
 import { isKnownGoodAttempt, isProvenPreSubmissionFailure, isReviewedIncidentPredecessor, type Incident, type PriorAttemptEvidence } from "./supported-pages-control.ts";
@@ -352,7 +353,12 @@ export async function loadPublicationCheckpoint(options: {
   const manifestBytes = byPath.has("manifest.json")
     ? await readCommittedFile(fetchImpl, options.token, commitSha, "manifest.json", String(byPath.get("manifest.json")!.sha), CHECKPOINT_MANIFEST_MAX_BYTES)
     : undefined;
-  if (manifestBytes) assertCheckpointManifestBytes(checkpoint, manifestBytes);
+  const manifest = manifestBytes && assertCheckpointManifestBytes(checkpoint, manifestBytes);
+  const receipt = validateKnownGoodReceipt(JSON.parse(receiptBytes.toString("utf8")));
+  if (manifest) assertStandingReceiptMatchesManifest(receipt, manifest);
+  else if (receipt.standingPolicy === BOUNDED_NAME_OMISSION_POLICY) {
+    throw new Error("Standing checkpoint is missing its bound manifest.");
+  }
   const refAfter = await githubJson(fetchImpl, options.token, STATE_REF_API) as Record<string, unknown>;
   if ((refAfter.object as Record<string, unknown> | undefined)?.sha !== commitSha) {
     throw new Error("Checkpoint state branch moved during read.");
@@ -649,6 +655,7 @@ export async function preparePublicationCheckpoint(options: {
   try { manifestValue = JSON.parse(options.manifestBytes.toString("utf8")); }
   catch { throw new Error("Checkpoint manifest JSON is invalid."); }
   const manifest = validatePublicationReleaseManifest(manifestValue);
+  assertStandingReceiptMatchesManifest(receipt, manifest);
   const manifestSha256 = createHash("sha256").update(options.manifestBytes).digest("hex");
   const candidate = receipt.candidate as typeof receipt.candidate & { sourceSha?: unknown };
   if (candidate.manifestSha256 !== manifestSha256 || candidate.sourceSha !== manifest.source.commitSha

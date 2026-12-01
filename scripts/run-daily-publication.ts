@@ -11,7 +11,7 @@ import { loadPublicationCheckpoint } from "./publication-checkpoint.ts";
 import { observePublicRelease } from "./public-release-state.ts";
 import { assertRefreshConfiguration, LATEST_DAILY_START_MINUTE, PROPOSED_PRIMARY_MINUTE,
   PROPOSED_PRIMARY_WINDOW_MINUTES, type RefreshConfiguration } from "./refresh-policy.ts";
-import { STANDING_PUBLICATION_POLICY } from "./supported-pages-release.ts";
+import { BOUNDED_NAME_OMISSION_POLICY, assertStandingPublicationPolicy, isStandingPublicationPolicy } from "../infrastructure/publication/standing-policy.ts";
 import { LIVE_CANDIDATE_WORKFLOW_ID, PROMOTION_WORKFLOW_ID, publicationCandidateReceiptSchema,
   validatePublicationReleaseManifest } from "../infrastructure/publication/release-contract.ts";
 
@@ -170,7 +170,7 @@ export async function runDailyPublication(options: {
     || (discussion ? options.dispatchMode !== "external" : options.dispatchMode === "external")
     || options.workflowRef !== `${REPOSITORY}/.github/workflows/daily-publication.yml@refs/heads/main`
     || !Number.isSafeInteger(options.schedulerRunId) || options.schedulerRunId < 1 || !SHA.test(options.schedulerSha)
-    || options.standingPolicy !== STANDING_PUBLICATION_POLICY
+    || !isStandingPublicationPolicy(options.standingPolicy)
     || !Number.isSafeInteger(options.writerId) || options.writerId < 1 || !options.token
     || (discussion && (!options.discussionWake || !Number.isSafeInteger(options.botUserId)
       || !options.botLogin || !options.discussionNodeId || !api.graphql))) {
@@ -287,10 +287,10 @@ export async function runDailyPublication(options: {
   const manifest = validatePublicationReleaseManifest(JSON.parse(manifestBytes.toString("utf8")));
   if (manifestDigest !== receipt.candidate.manifestSha256 || manifest.releaseId !== receipt.candidate.releaseId
     || manifest.source.commitSha !== config.productionSha || manifest.source.workflowRunId !== candidateRunId
-    || manifest.menu?.serviceDate !== serviceDate || manifest.menu.coverage !== "complete"
-    || manifest.menu.omissions["invalid-name"] !== 0) {
-    throw new Error("Candidate manifest is outside complete-coverage standing policy.");
+    || manifest.menu?.serviceDate !== serviceDate) {
+    throw new Error("Candidate manifest differs from the retained live candidate receipt.");
   }
+  assertStandingPublicationPolicy({ policy: options.standingPolicy, operation: "promote", menu: manifest.menu });
   remainingMs();
   const expiresAt = Math.min(wallStartMs + RUN_LIMIT_MS, Date.parse(manifest.menu.earliestFreshUntil) - 60 * 60_000);
   const assertPromotionHeadroom = () => {
@@ -309,6 +309,8 @@ export async function runDailyPublication(options: {
   assertPromotionHeadroom();
   const promotionRunId = await boundedApi.dispatch(PROMOTION, branch, {
     publication_mode: "automatic", operation: "promote", candidate_run_id: String(candidateRunId),
+    // Older pinned promotion workflows only support the complete-coverage policy.
+    ...(options.standingPolicy === BOUNDED_NAME_OMISSION_POLICY ? { expected_standing_policy: options.standingPolicy } : {}),
     candidate_artifact_id: String(candidate.id), candidate_artifact_digest: candidate.digest,
     candidate_manifest_sha256: manifestDigest, expected_release_id: manifest.releaseId,
     expected_source_sha: config.productionSha, expected_service_date: serviceDate,

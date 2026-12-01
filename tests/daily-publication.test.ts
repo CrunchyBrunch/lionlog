@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { scheduledOpportunity, runDailyPublication, type DailyApi } from "../scripts/run-daily-publication.ts";
-import { assertStandingPublicationPolicy, STANDING_PUBLICATION_POLICY } from "../scripts/supported-pages-release.ts";
+import { assertStandingPublicationPolicy, BOUNDED_NAME_OMISSION_POLICY, STANDING_PUBLICATION_POLICY }
+  from "../infrastructure/publication/standing-policy.ts";
 import { loadPublicationCheckpoint } from "../scripts/publication-checkpoint.ts";
 import { computePublicationReleaseId } from "../scripts/create-publication-bundle.ts";
 import { LIVE_CANDIDATE_WORKFLOW_ID, PROMOTION_WORKFLOW_ID, PUBLICATION_RECEIPT_VERSION } from "../infrastructure/publication/release-contract.ts";
@@ -46,9 +47,10 @@ test("native New York schedule admits a delayed first start before 12:15 across 
 });
 
 test("standing publication policy rejects partial coverage, omissions, rollback, and missing authority", () => {
-  const accepted = { policy: STANDING_PUBLICATION_POLICY, operation: "promote", coverage: "complete", invalidNameOmissions: 0 };
+  const menu = { coverage: "complete", omissions: { "invalid-name": 0 } };
+  const accepted = { policy: STANDING_PUBLICATION_POLICY, operation: "promote", menu };
   assert.doesNotThrow(() => assertStandingPublicationPolicy(accepted));
-  for (const change of [{ coverage: "partial" }, { invalidNameOmissions: 1 },
+  for (const change of [{ menu: { ...menu, coverage: "partial" } }, { menu: { ...menu, omissions: { "invalid-name": 1 } } },
     { operation: "rollback" }, { policy: undefined }]) {
     assert.throws(() => assertStandingPublicationPolicy({ ...accepted, ...change }), /standing policy/);
   }
@@ -192,15 +194,19 @@ test("queued candidate stops at the elapsed daily deadline", async () => {
   assert.deepEqual(dispatched, [".github/workflows/build-live-menu-artifact.yml"]);
 });
 
-async function completeSequenceFixture() {
+async function completeSequenceFixture(sourceObservationCount?: number, omitted = 0) {
   const parsed = JSON.parse(await readFile(new URL("./fixtures/published-incident-parsed.json", import.meta.url), "utf8"));
   const manifest = parsed.manifest;
   manifest.source.commitSha = sha;
   manifest.source.workflowRunId = 100;
   manifest.shellRevision = sha;
   manifest.menu.serviceDate = "2026-10-19";
-  manifest.menu.coverage = "complete";
-  manifest.menu.omissions["invalid-name"] = 0;
+  manifest.menu.coverage = omitted === 0 ? "complete" : "partial";
+  manifest.menu.omissions["invalid-name"] = omitted;
+  if (sourceObservationCount !== undefined) {
+    manifest.menu.sourceObservationCount = sourceObservationCount;
+    manifest.menu.publishedObservationCount = sourceObservationCount - omitted;
+  }
   manifest.menu.earliestFreshUntil = "2026-10-20T18:00:00.000Z";
   manifest.menu.earliestRetainUntil = "2026-10-22T18:00:00.000Z";
   manifest.releaseId = computePublicationReleaseId({ releaseKind: manifest.releaseKind,
@@ -266,6 +272,26 @@ async function completeSequenceFixture() {
     } };
 }
 
+test("receiver binds the bounded policy before dispatch and independently rejects cap and ratio violations", async () => {
+  const now = new Date("2026-10-19T09:17:00Z");
+  for (const [source, omitted, allowed] of [[200, 2, true], [199, 2, false], [1_000, 3, false]] as const) {
+    const fixture = await completeSequenceFixture(source, omitted);
+    let checkpointReads = 0;
+    const run = runDailyPublication({ ...fixed, api: fixture.api, now, wallNowMs: () => +now,
+      standingPolicy: BOUNDED_NAME_OMISSION_POLICY,
+      loadCheckpoint: async () => ({ checkpoint: { publication: { releaseId: checkpointReads++ === 0
+        ? "c".repeat(64) : fixture.manifest.releaseId }, boundary: { runId: 101 } } }) as unknown as Awaited<ReturnType<typeof loadPublicationCheckpoint>>,
+      observePublic: async () => ({ state: "present", releaseId: "c".repeat(64) }) });
+    if (allowed) {
+      await run;
+      assert.equal(fixture.dispatched[1].inputs.expected_standing_policy, BOUNDED_NAME_OMISSION_POLICY);
+    } else {
+      await assert.rejects(run, /standing policy/);
+      assert.equal(fixture.dispatched.length, 1);
+    }
+  }
+});
+
 test("one complete scheduled sequence binds candidate, promotion, public verification, and checkpoint", async () => {
   const { api, manifest, dispatched, summaries, candidateDigest, manifestSha, setPromotionFails } = await completeSequenceFixture();
   let checkpointReads = 0;
@@ -283,6 +309,7 @@ test("one complete scheduled sequence binds candidate, promotion, public verific
   ]);
   assert.equal(dispatched[1].inputs.candidate_artifact_digest, candidateDigest);
   assert.equal(dispatched[1].inputs.candidate_manifest_sha256, manifestSha);
+  assert.equal(dispatched[1].inputs.expected_standing_policy, undefined);
   assert.equal(dispatched[2].inputs.expected_promotion_run_id, "101");
   for (const id of [100, 101, 102]) {
     assert.ok(summaries.some((line) => line.includes(`[${id}](https://github.com/CrunchyBrunch/lionlog/actions/runs/${id})`)));

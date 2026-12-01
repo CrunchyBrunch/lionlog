@@ -65,7 +65,8 @@ const publicBody = JSON.stringify({ releaseId });
 function fixture({ mode = 'external', run = receiver, proofDate = day, proofPromotion = 91, proofCandidate = 90,
   signed = true, verified = true, tamperedManifest = false, step = admission, bound = binding,
   brokenCollector = false, mailThrows = false, previous = {}, now = '2026-11-21T17:28:00Z',
-  writerRun = writer, observedMarker = publicBody, originalHost = false } = {}) {
+  writerRun = writer, observedMarker = publicBody, originalHost = false,
+  omitted = 0, observedCount = 200, standingPolicy, receiptPublishedCount = observedCount - omitted } = {}) {
   const props = new Map(Object.entries({
     MONITOR_TOKEN: 'synthetic-read-only-token',
     TOKEN_EXPIRES_UTC: '2026-11-22T00:00:00Z',
@@ -83,12 +84,14 @@ function fixture({ mode = 'external', run = receiver, proofDate = day, proofProm
     source: { commitSha: productionSha, workflowPath: candidate.path, workflowId: 347085467,
       workflowRunId: proofCandidate, workflowRunAttempt: 1 },
     menu: { serviceDate: proofDate, earliestFreshUntil: '2026-11-21T19:00:00Z',
-      coverage: 'complete', omissions: { 'invalid-name': 0 } }, marker: { sha256: hash(publicBody), path: 'release.json' } };
+      coverage: omitted ? 'partial' : 'complete', omissions: { 'invalid-name': omitted },
+      sourceObservationCount: observedCount, publishedObservationCount: observedCount - omitted }, marker: { sha256: hash(publicBody), path: 'release.json' } };
   const bytes = x => Buffer.from(JSON.stringify(x));
   const manifestDigest = hash(bytes(manifest));
   const artifactDigest = 'sha256:' + '9'.repeat(64);
   const receipt = { receiptVersion: 'lionlog.pages-flat-receipt.v1',
-    release: { id: releaseId }, workflow: { runId: proofPromotion, runAttempt: 1, sha: productionSha },
+    ...(standingPolicy ? { standingPolicy, operation: 'promote' } : {}),
+    release: { id: releaseId, ...manifest.menu, publishedObservationCount: receiptPublishedCount }, workflow: { runId: proofPromotion, runAttempt: 1, sha: productionSha },
     candidate: { runId: proofCandidate, sourceSha: productionSha, manifestSha256: manifestDigest,
       artifactId: 501, artifactDigest },
     knownGood: true, unresolved: false, official: { submissionStarted: true, result: 'success', pageUrl: 'https://crunchybrunch.github.io/lionlog/' },
@@ -222,6 +225,26 @@ test('actual external poll recovers once after bound admission and signed curren
   assert.equal(incidents['final-admission'], false);
   f.poll();
   assert.equal(f.mails.length, 1);
+});
+
+test('actual poll accepts partial coverage only when signed receipt counts bind the new policy', () => {
+  const standingPolicy = 'BOUNDED_INVALID_NAME_V1';
+  for (const [options, accepted] of [
+    [{ standingPolicy }, true],
+    [{}, false],
+    [{ standingPolicy, omitted: 3, observedCount: 1000 }, false],
+    [{ standingPolicy, observedCount: 199 }, false],
+    [{ standingPolicy, receiptPublishedCount: 197 }, false],
+    [{ standingPolicy, omitted: 0, receiptPublishedCount: 199 }, false],
+    [{ standingPolicy, signed: false }, false],
+  ]) {
+    const f = fixture({ omitted: 2, ...options, previous: { 'completion-freshness': true } });
+    const result = f.poll();
+    assert.equal(result.detail.knownGood, accepted);
+    assert.equal(f.mails.filter(([, subject]) => subject.includes('RECOVERY completion-freshness')).length, accepted ? 1 : 0);
+    f.poll();
+    assert.equal(f.mails.filter(([, subject]) => subject.includes('RECOVERY completion-freshness')).length, accepted ? 1 : 0);
+  }
 });
 
 test('external poll preserves prior incidents for incomplete proof or collector failure', () => {

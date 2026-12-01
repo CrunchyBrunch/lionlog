@@ -16,11 +16,15 @@ import {
   validatePublicationReleaseMarker,
   type PublicationReleaseManifest,
 } from "../infrastructure/publication/release-contract.ts";
+import { BOUNDED_NAME_OMISSION_POLICY, assertStandingPublicationPolicy, isStandingPublicationPolicy,
+  type StandingPublicationPolicy } from "../infrastructure/publication/standing-policy.ts";
 import { deriveMenuEvidence } from "../infrastructure/publication/menu-evidence.ts";
 import { computePublicationReleaseId, sha256 } from "./create-publication-bundle.ts";
 import { extractPublicationTar, parsePublicationTar } from "./publication-tar.ts";
 import { validatePagesArtifact, validatePublicationEntryPath } from "./prepare-pages-artifact.ts";
 import { assertExpectedPredecessor, validateExpectedPredecessor, type PublicReleaseObservation } from "./public-release-state.ts";
+
+export { STANDING_PUBLICATION_POLICY } from "../infrastructure/publication/standing-policy.ts";
 
 const SHA256 = /^[a-f0-9]{64}$/;
 const GIT_SHA = /^[a-f0-9]{40}$/;
@@ -29,16 +33,6 @@ export const PREAPPROVAL_HEADROOM_MS = 30 * 60_000;
 export const ACTION_HEADROOM_MS = 15 * 60_000;
 const MAX_ARTIFACT_BYTES = 110 * 1024 * 1024;
 const PROMOTION_WORKFLOW = ".github/workflows/deploy-github-pages.yml";
-export const STANDING_PUBLICATION_POLICY = "COMPLETE_COVERAGE_V1";
-export function assertStandingPublicationPolicy(value: {
-  policy: string | undefined; operation: string; coverage: string; invalidNameOmissions: number;
-}): void {
-  if (value.policy !== STANDING_PUBLICATION_POLICY || value.operation !== "promote"
-    || value.coverage !== "complete" || value.invalidNameOmissions !== 0) {
-    throw new Error("Automatic publication requires the reviewed complete-coverage standing policy.");
-  }
-}
-
 export interface Metadata {
   repository: { id: number; full_name: string };
   main: { sha: string };
@@ -91,6 +85,8 @@ export interface ValidatedRelease {
     serviceDate: string;
     coverage: "complete" | "partial";
     omissions: { "invalid-name": number };
+    sourceObservationCount?: number;
+    publishedObservationCount?: number;
     earliestFreshUntil: string;
     earliestRetainUntil: string;
   };
@@ -99,7 +95,7 @@ export interface ValidatedRelease {
     artifactId: number; artifactDigest: string; artifactExpiresAt: string; runId: number;
     releaseId: string; sourceWorkflowSha: string;
   };
-  authorization: { approvalExpiresAt: string; predecessorReleaseId: string; standingPolicy?: typeof STANDING_PUBLICATION_POLICY };
+  authorization: { approvalExpiresAt: string; predecessorReleaseId: string; standingPolicy?: StandingPublicationPolicy };
 }
 
 export async function verifySupportedCandidate(options: {
@@ -163,8 +159,7 @@ export async function verifySupportedCandidate(options: {
   if (manifest.releaseKind !== "live" || manifest.menu === null) throw new Error("Production promotion accepts only a validated live release; first-release recovery is separate.");
   if (manifest.menu.serviceDate !== options.expectedServiceDate) throw new Error("Candidate service date mismatch.");
   if (options.productionRef) {
-    assertStandingPublicationPolicy({ policy: options.standingPolicy, operation: options.operation,
-      coverage: manifest.menu.coverage, invalidNameOmissions: manifest.menu.omissions["invalid-name"] });
+    assertStandingPublicationPolicy({ policy: options.standingPolicy, operation: options.operation, menu: manifest.menu });
   } else if (options.standingPolicy !== undefined) {
     throw new Error("Manual promotion cannot claim standing publication policy.");
   }
@@ -272,13 +267,17 @@ export async function verifySupportedCandidate(options: {
       serviceDate: manifest.menu.serviceDate,
       coverage: manifest.menu.coverage,
       omissions: manifest.menu.omissions,
+      ...(options.standingPolicy === BOUNDED_NAME_OMISSION_POLICY ? {
+        sourceObservationCount: manifest.menu.sourceObservationCount,
+        publishedObservationCount: manifest.menu.publishedObservationCount,
+      } : {}),
       earliestFreshUntil: manifest.menu.earliestFreshUntil,
       earliestRetainUntil: manifest.menu.earliestRetainUntil,
     },
     site: manifest.site,
     rollbackReceipt,
     authorization: { approvalExpiresAt: options.approvalExpiresAt, predecessorReleaseId,
-      ...(options.standingPolicy ? { standingPolicy: STANDING_PUBLICATION_POLICY } : {}) },
+      ...(isStandingPublicationPolicy(options.standingPolicy) ? { standingPolicy: options.standingPolicy } : {}) },
   };
 }
 
@@ -406,7 +405,9 @@ export interface KnownGoodReceipt {
   unresolved: false;
   workflow: { sha: string };
   candidate: { artifactId: number; artifactDigest: string; manifestSha256: string };
-  release: { id: string };
+  operation?: string;
+  standingPolicy?: StandingPublicationPolicy;
+  release: { id: string } & Partial<ValidatedRelease["release"]>;
   official: { submissionStarted: true; result: "success"; pageUrl: string };
   public: { markerVerified: true; inventoryVerified: true; browserVerified: true };
 }
@@ -429,7 +430,21 @@ export function validateKnownGoodReceipt(value: unknown): KnownGoodReceipt {
     || !SHA256.test(receipt.candidate?.manifestSha256 ?? "")
     || !GIT_SHA.test(receipt.workflow?.sha ?? "")
   ) throw new Error("Rollback receipt is not a complete known-good flat receipt.");
+  if (receipt.standingPolicy !== undefined) {
+    assertStandingPublicationPolicy({ policy: receipt.standingPolicy, operation: receipt.operation, menu: receipt.release! });
+  }
   return receipt as KnownGoodReceipt;
+}
+
+export function assertStandingReceiptMatchesManifest(receipt: KnownGoodReceipt, manifest: PublicationReleaseManifest): void {
+  if (receipt.standingPolicy !== BOUNDED_NAME_OMISSION_POLICY) return;
+  const menu = manifest.menu;
+  if (!menu || receipt.release.serviceDate !== menu.serviceDate || receipt.release.coverage !== menu.coverage
+    || receipt.release.omissions?.["invalid-name"] !== menu.omissions["invalid-name"]
+    || receipt.release.sourceObservationCount !== menu.sourceObservationCount
+    || receipt.release.publishedObservationCount !== menu.publishedObservationCount) {
+    throw new Error("Standing receipt coverage differs from the bound candidate manifest.");
+  }
 }
 
 function normalizeActionTarPath(value: string, directory: boolean): string {

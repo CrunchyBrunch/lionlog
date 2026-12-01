@@ -9,6 +9,11 @@ on:
         default: manual
         type: choice
         options: [manual, automatic]
+      expected_standing_policy:
+        description: Exact repository standing policy for automatic promotion
+        required: false
+        default: COMPLETE_COVERAGE_V1
+        type: string
       operation:
         description: Promote a fresh candidate or roll back to retained known-good bytes
         required: true
@@ -83,7 +88,9 @@ jobs:
         vars.LIONLOG_REFRESH_ACTIVATION == 'ENABLE_AUTOMATIC_LIONLOG_REFRESH' &&
         vars.LIONLOG_PRODUCTION_REF == github.ref &&
         vars.LIONLOG_PRODUCTION_SHA == github.sha &&
-        vars.LIONLOG_STANDING_PUBLICATION_POLICY == 'COMPLETE_COVERAGE_V1' &&
+        (vars.LIONLOG_STANDING_PUBLICATION_POLICY == 'COMPLETE_COVERAGE_V1' ||
+         vars.LIONLOG_STANDING_PUBLICATION_POLICY == 'BOUNDED_INVALID_NAME_V1') &&
+        inputs.expected_standing_policy == vars.LIONLOG_STANDING_PUBLICATION_POLICY &&
         vars.LIONLOG_PUBLICATION_WRITER_ID != '' &&
         inputs.expected_source_sha == vars.LIONLOG_PRODUCTION_SHA)) &&
       github.run_attempt == 1 &&
@@ -231,10 +238,12 @@ jobs:
           PRODUCTION_REF: ${{ vars.LIONLOG_PRODUCTION_REF }}
           PRODUCTION_SHA: ${{ vars.LIONLOG_PRODUCTION_SHA }}
           STANDING_POLICY: ${{ vars.LIONLOG_STANDING_PUBLICATION_POLICY }}
+          EXPECTED_STANDING_POLICY: ${{ inputs.expected_standing_policy }}
         run: |
           set -euo pipefail
           EXTRA_ARGS=()
           if [[ "$PUBLICATION_MODE" == automatic ]]; then
+            test "$STANDING_POLICY" = "$EXPECTED_STANDING_POLICY"
             EXTRA_ARGS+=("--production-ref=$PRODUCTION_REF" "--production-sha=$PRODUCTION_SHA" "--standing-policy=$STANDING_POLICY")
           fi
           if [[ "$OPERATION" == rollback ]]; then
@@ -381,7 +390,7 @@ jobs:
           CI_RUN_ID="$(jq -er .ci.runId "$SUMMARY")"
           gh api "repos/${{ github.repository }}" > work/supported-pages-final/repository.json
           if [[ "$PUBLICATION_MODE" == automatic ]]; then
-            test "$STANDING_POLICY" = COMPLETE_COVERAGE_V1
+            test "$STANDING_POLICY" = "$(jq -er .authorization.standingPolicy "$SUMMARY")"
             gh api "repos/${{ github.repository }}/git/ref/${PRODUCTION_REF#refs/}" > work/supported-pages-final/production-ref.json
             jq -e --arg ref "$PRODUCTION_REF" 'select(.ref == $ref and .object.type == "commit") | {sha:.object.sha}' \
               work/supported-pages-final/production-ref.json > work/supported-pages-final/main.json
@@ -441,7 +450,8 @@ jobs:
             '{repository:$repository[0],main:$main[0],workflowRun:$workflowRun[0],candidateRun:$candidateRun[0],candidateArtifact:$candidateArtifact[0],stagedArtifacts:$stagedArtifacts[0],ciRun:$ciRun[0],priorAttempts:$priorAttempts[0],rollbackReceiptArtifact:$rollbackReceiptArtifact[0],rollbackReceiptRun:$rollbackReceiptRun[0],publicPredecessor:$publicPredecessor[0],publishedPredecessorCheck:$publishedPredecessorCheck[0]}' \
             > work/supported-pages-final/state.json
           if [[ "$PUBLICATION_MODE" == automatic ]]; then
-            EXTRA_ARGS+=("--production-sha=$PRODUCTION_SHA")
+            EXTRA_ARGS+=("--production-sha=$PRODUCTION_SHA" "--standing-policy=$STANDING_POLICY"
+              "--candidate-manifest=work/supported-pages-final/candidate/release-manifest.json")
           fi
           node --experimental-strip-types scripts/supported-pages-control.ts verify --summary="$SUMMARY" \
             --state=work/supported-pages-final/state.json --incidents=infrastructure/publication/pages-incident-history.json \
