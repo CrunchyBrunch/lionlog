@@ -14,10 +14,12 @@ import {
   isResolvedPublishedPredecessor,
   assertReviewedEmptyPagesStatusBoundary,
 } from "../scripts/publication-checkpoint.ts";
-import { isReviewedIncidentPredecessor, type Incident, type PriorAttemptEvidence } from "../scripts/supported-pages-control.ts";
+import { createFlatReceipt, isReviewedIncidentPredecessor, verifyFinalState, type Incident, type PriorAttemptEvidence } from "../scripts/supported-pages-control.ts";
 import { collectPagesAttemptHistory } from "../scripts/collect-pages-attempt-history.ts";
 import { advanceRefreshCheckpoint, assertTrustedWriterEnvironment } from "../scripts/advance-refresh-checkpoint.ts";
 import { assertTrustedBootstrapEnvironment } from "../scripts/bootstrap-publication-checkpoint.ts";
+import { BOUNDED_NAME_OMISSION_POLICY, STANDING_PUBLICATION_POLICY }
+  from "../infrastructure/publication/standing-policy.ts";
 import { validateKnownGoodReceipt } from "../scripts/supported-pages-release.ts";
 import { validatePublicationReleaseManifest } from "../infrastructure/publication/release-contract.ts";
 import * as bootstrapScript from "../scripts/bootstrap-publication-checkpoint.ts";
@@ -834,6 +836,67 @@ test("bootstrap retains original writer, root, history, and manifest when caller
   assert.deepEqual(storedManifest, originalManifest);
 });
 
+test("final standing gate and signed checkpoint retain matching bounded partial counts", async () => {
+  const predecessor = publicationFixture();
+  const current = publicationFixture({ runId: 11, releaseIdValue: "7".repeat(64), sourceShaValue: sha, bounded: true });
+  const manifest = validatePublicationReleaseManifest(JSON.parse(current.manifestBytes.toString("utf8")));
+  const menu = manifest.menu!;
+  const incidents = { historyVersion: "lionlog.pages-incident-history.v1", incidents: [] };
+  const prepare = (fixture: typeof current, previous?: ReturnType<typeof validated>) =>
+    preparePublicationCheckpoint({ token: "fixture", authorizedWriterId: 123, expectedParentSha: state.commitSha,
+      previous, incidentHistory: incidents, manifestBytes: fixture.manifestBytes, fetchImpl: fixture.fetchImpl });
+  const old = await prepare(predecessor);
+  const stateApi = stateFetch({ commitSha: "6".repeat(40), parentSha: state.commitSha,
+    checkpointValue: old.checkpoint, receiptBytes: old.receiptBytes });
+  const { checkpoint } = await loadPublicationCheckpoint({ token: "fixture", authorizedWriterId: 123, fetchImpl: stateApi });
+  const checkpointPublicProof = await observeCheckpointPublicProof({ checkpoint, manifestBytes: predecessor.manifestBytes,
+    token: "fixture", authorizedWriterId: 123,
+    fetchImpl: (input, init) => String(input).startsWith("https://crunchybrunch.github.io/") ?
+      predecessor.fetchImpl(input, init) : stateApi(input, init) });
+  const expires = "2026-10-15T00:00:00.000Z";
+  const approvalExpiresAt = "2026-10-13T13:00:00.000Z";
+  const workflow = { runId: 11, runAttempt: 1, sha };
+  const candidate = { artifactId: 20, artifactDigest: digest, artifactName: "lionlog-live-fixture", artifactExpiresAt: expires,
+    runId: manifest.source.workflowRunId, sourceSha: sha, manifestSha256: createHash("sha256").update(current.manifestBytes).digest("hex") };
+  const release = { ...menu, id: manifest.releaseId, kind: "live" };
+  const summary = { summaryVersion: "lionlog.pages-preapproval.v1", operation: "promote", workflow, candidate, release,
+    site: manifest.site, ci: { runId: 30 }, rollbackReceipt: null,
+    staged: { artifactId: 40, artifactName: "lionlog-pages-11-1", artifactDigest: digest,
+      artifactExpiresAt: expires, tarSha256: manifest.site.tarSha256 },
+    authorization: { standingPolicy: BOUNDED_NAME_OMISSION_POLICY, approvalExpiresAt, predecessorReleaseId: releaseId } };
+  const branch = "lionlog-production";
+  const finalState = {
+    repository: { id: 1_346_360_244, full_name: "CrunchyBrunch/lionlog" }, main: { sha },
+    workflowRun: { id: 11, workflow_id: 347_992_874, path: ".github/workflows/deploy-github-pages.yml",
+      event: "workflow_dispatch", head_sha: sha, head_branch: branch, run_attempt: 1, status: "in_progress", conclusion: null },
+    candidateRun: { id: candidate.runId, head_sha: sha, head_branch: branch, run_attempt: 1, status: "completed", conclusion: "success" },
+    candidateArtifact: { id: candidate.artifactId, digest, expired: false, expires_at: expires },
+    stagedArtifacts: [{ id: 40, name: summary.staged.artifactName, digest, expired: false, expires_at: expires }],
+    ciRun: { id: 30, head_sha: sha, run_attempt: 1, status: "completed", conclusion: "success" }, priorAttempts: [],
+    publicPredecessor: { state: "present" as const, releaseId }, rollbackReceiptArtifact: null, rollbackReceiptRun: null,
+  };
+  const gate = { summary, state: finalState, incidents, now: new Date("2026-10-13T12:30:00.000Z"),
+    checkpoint, checkpointPublicProof, productionRef: "refs/heads/" + branch, productionSha: sha,
+    standingPolicy: BOUNDED_NAME_OMISSION_POLICY, candidateManifestBytes: current.manifestBytes };
+  assert.equal(verifyFinalState(gate).release.coverage, "partial");
+  assert.throws(() => verifyFinalState({ ...gate, standingPolicy: STANDING_PUBLICATION_POLICY }), /policy changed/);
+  assert.throws(() => verifyFinalState({ ...gate, candidateManifestBytes: predecessor.manifestBytes }), /staged digest/);
+  assert.throws(() => verifyFinalState({ ...gate, summary: { ...summary,
+    release: { ...release, sourceObservationCount: 201, publishedObservationCount: 199 } } }), /staged release evidence/);
+  const flat = createFlatReceipt({ summary, recordedAt: expires,
+    official: { ...receipt.official, deploymentId: "fixture" }, publicChecks: receipt.public });
+  assert.equal(validateKnownGoodReceipt(flat).standingPolicy, BOUNDED_NAME_OMISSION_POLICY);
+  const newCheckpoint = await prepare(current, validated());
+  const newState = { commitSha: "8".repeat(40), parentSha: state.commitSha,
+    checkpointValue: newCheckpoint.checkpoint, receiptBytes: newCheckpoint.receiptBytes };
+  const load = (manifestBytes?: Buffer) => loadPublicationCheckpoint({ token: "fixture", authorizedWriterId: 123,
+    fetchImpl: stateFetch({ ...newState, manifestBytes }) });
+  assert.equal((await load(current.manifestBytes)).checkpoint.publication.releaseId, manifest.releaseId);
+  await assert.rejects(load(), /missing its bound manifest/);
+  await assert.rejects(prepare(publicationFixture({ runId: 11, releaseIdValue: manifest.releaseId, sourceShaValue: sha,
+    bounded: true, receiptCountsMismatch: true }), validated()), /coverage differs/);
+});
+
 test("public proof is fresh, complete, and bound to the authenticated state commit", async () => {
   const fixture = publicationFixture({ runId: 11, releaseIdValue: "f".repeat(64) });
   const proposal = await preparePublicationCheckpoint({
@@ -1088,15 +1151,19 @@ test("synthetic migration carries the covered boundary and rejects a stale paren
   }), /migration parent/);
 });
 
-function publicationFixture(options: { driftPublic?: boolean; runId?: number; releaseIdValue?: string; sourceShaValue?: string } = {}) {
+function publicationFixture(options: { driftPublic?: boolean; runId?: number; releaseIdValue?: string; sourceShaValue?: string;
+  bounded?: boolean; receiptCountsMismatch?: boolean } = {}) {
   const runId = options.runId ?? 10;
   const publishedReleaseId = options.releaseIdValue ?? releaseId;
   const fixtureSource = options.sourceShaValue ?? source;
   const receiptArtifactId = runId + 20;
+  const catalogSha256 = "9".repeat(64);
+  const releaseKind = options.bounded ? "live" : "first-release-recovery";
+  const serviceDate = options.bounded ? "2026-10-13" : null;
   const marker = {
     markerVersion: "lionlog.pages-release-marker.v1", releaseId: publishedReleaseId,
-    releaseKind: "first-release-recovery", sourceCommitSha: fixtureSource,
-    serviceDate: null, catalogSha256: null, shellRevision: fixtureSource,
+    releaseKind, sourceCommitSha: fixtureSource,
+    serviceDate, catalogSha256: options.bounded ? catalogSha256 : null, shellRevision: fixtureSource,
     generatedAt: "2026-10-13T12:00:00.000Z",
   };
   const publicFiles = new Map<string, Buffer>([
@@ -1104,21 +1171,44 @@ function publicationFixture(options: { driftPublic?: boolean; runId?: number; re
     ["release.json", Buffer.from(JSON.stringify(marker))], ["robots.txt", Buffer.from("ok")], ["sw.js", Buffer.from("ok")],
   ]);
   const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+  const menu = options.bounded ? { serviceDate, catalogPath: "menu-data/v2/catalog.json", catalogSha256,
+    catalogVersion: "lionlog.psu-catalog.v3", snapshotSchemaVersion: "lionlog.psu-menu.v2", parserVersion: "psu-html.v2",
+    generatedAt: "2026-10-13T12:00:00.000Z", retrievalStartedAt: "2026-10-13T11:30:00.000Z",
+    retrievalCompletedAt: "2026-10-13T11:59:00.000Z", earliestFreshUntil: "2026-10-14T06:00:00.000Z",
+    earliestRetainUntil: "2026-10-15T12:00:00.000Z", coverage: "partial", snapshotCount: 5,
+    sourceObservationCount: 200, publishedObservationCount: 198, omissions: { "invalid-name": 2 },
+  } : null;
+  if (menu) {
+    const catalog = Buffer.from("{}");
+    publicFiles.set(menu.catalogPath, catalog);
+    menu.catalogSha256 = hash(catalog);
+    marker.catalogSha256 = menu.catalogSha256;
+    publicFiles.set("release.json", Buffer.from(JSON.stringify(marker)));
+  }
   const manifest = {
-    manifestVersion: "lionlog.pages-release.v2", releaseId: publishedReleaseId, releaseKind: "first-release-recovery",
+    manifestVersion: "lionlog.pages-release.v2", releaseId: publishedReleaseId, releaseKind,
     createdAt: "2026-10-13T12:00:00.000Z",
     repository: { id: 1_346_360_244, name: "CrunchyBrunch/lionlog" },
     source: { commitSha: fixtureSource, workflowPath: ".github/workflows/build-live-menu-artifact.yml",
       workflowId: 347_085_467, workflowRunId: 20, workflowRunAttempt: 1 },
     target: { origin: "https://crunchybrunch.github.io", basePath: "/lionlog/" },
-    shellRevision: fixtureSource, menu: null, recovery: null,
+    shellRevision: fixtureSource, menu,
+    recovery: menu ? { releaseId, manifestSha256: manifestSha, artifactId: 21, artifactDigest: digest } : null,
     marker: { path: "release.json", sha256: hash(publicFiles.get("release.json")!) },
     site: { tarFile: "site.tar", tarSha256: "3".repeat(64), bytes: 1,
-      inventory: [...publicFiles].map(([path, bytes]) => ({ path, bytes: bytes.length, sha256: hash(bytes) })) },
+      inventory: [...publicFiles.keys()].sort().map(path => {
+        const bytes = publicFiles.get(path)!;
+        return { path, bytes: bytes.length, sha256: hash(bytes) };
+      }) },
   };
   const manifestBytes = Buffer.from(JSON.stringify(manifest));
   const flatReceipt = {
-    ...receipt, workflow: { ...receipt.workflow, runId }, release: { id: publishedReleaseId },
+    ...receipt, workflow: { ...receipt.workflow, runId },
+    ...(menu ? { operation: "promote", standingPolicy: BOUNDED_NAME_OMISSION_POLICY } : {}),
+    release: { id: publishedReleaseId, ...(menu && { ...menu,
+      sourceObservationCount: options.receiptCountsMismatch ? 201 : 200,
+      publishedObservationCount: options.receiptCountsMismatch ? 199 : 198,
+    }) },
     candidate: { ...receipt.candidate, sourceSha: fixtureSource, manifestSha256: hash(manifestBytes) },
   };
   const zippedReceipt = storedZip("pages-receipt.json", Buffer.from(JSON.stringify(flatReceipt)));

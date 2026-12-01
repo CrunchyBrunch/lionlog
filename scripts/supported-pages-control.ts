@@ -10,9 +10,11 @@ import {
   PROMOTION_WORKFLOW_ID,
   TARGET_BASE_PATH,
   TARGET_ORIGIN,
+  validatePublicationReleaseManifest,
 } from "../infrastructure/publication/release-contract.ts";
 import type { ValidatedRelease } from "./supported-pages-release.ts";
-import { ACTION_HEADROOM_MS, STANDING_PUBLICATION_POLICY, assertStandingPublicationPolicy } from "./supported-pages-release.ts";
+import { ACTION_HEADROOM_MS } from "./supported-pages-release.ts";
+import { BOUNDED_NAME_OMISSION_POLICY, assertStandingPublicationPolicy } from "../infrastructure/publication/standing-policy.ts";
 import { assertExpectedPredecessor, validateExpectedPredecessor, type PublicReleaseObservation } from "./public-release-state.ts";
 import type {
   IncidentCollectionEvidence,
@@ -155,8 +157,8 @@ export function validatePreapprovalSummary(value: unknown): PreapprovalSummary {
     throw new Error("Preapproval summary approval expiry is not canonical.");
   }
   validateExpectedPredecessor(summary.authorization.predecessorReleaseId);
-  if (summary.authorization.standingPolicy !== undefined && summary.authorization.standingPolicy !== STANDING_PUBLICATION_POLICY) {
-    throw new Error("Preapproval summary standing policy is invalid.");
+  if (summary.authorization.standingPolicy !== undefined) {
+    assertStandingPublicationPolicy({ policy: summary.authorization.standingPolicy, operation: summary.operation, menu: summary.release });
   }
   return summary;
 }
@@ -170,6 +172,8 @@ export function verifyFinalState(options: {
   checkpointPublicProof?: CheckpointPublicProof;
   productionRef?: string;
   productionSha?: string;
+  standingPolicy?: string;
+  candidateManifestBytes?: Buffer;
 }): PreapprovalSummary {
   const branch = options.productionRef ? branchFromProductionRef(options.productionRef) : "main";
   if (options.productionRef && (!options.productionSha || !GIT_SHA.test(options.productionSha)
@@ -178,9 +182,26 @@ export function verifyFinalState(options: {
   }
   if (options.checkpoint) assertVerifiedPublicationCheckpoint(options.checkpoint);
   const summary = validatePreapprovalSummary(options.summary);
-  if (options.productionRef) assertStandingPublicationPolicy({ policy: summary.authorization.standingPolicy,
-    operation: summary.operation, coverage: summary.release.coverage,
-    invalidNameOmissions: summary.release.omissions["invalid-name"] });
+  if (options.productionRef) {
+    const summaryPolicy = summary.authorization.standingPolicy;
+    assertStandingPublicationPolicy({ policy: summaryPolicy, operation: summary.operation, menu: summary.release });
+    if (summaryPolicy !== options.standingPolicy) throw new Error("Automatic standing policy changed after staging.");
+    const bytes = options.candidateManifestBytes;
+    if (!bytes || createHash("sha256").update(bytes).digest("hex") !== summary.candidate.manifestSha256) {
+      throw new Error("Final candidate manifest differs from the staged digest.");
+    }
+    const manifest = validatePublicationReleaseManifest(JSON.parse(bytes.toString("utf8")));
+    const menu = manifest.menu;
+    if (!menu || manifest.releaseId !== summary.release.id || manifest.source.workflowRunId !== summary.candidate.runId
+      || manifest.source.commitSha !== summary.candidate.sourceSha || menu.serviceDate !== summary.release.serviceDate
+      || menu.coverage !== summary.release.coverage || menu.omissions["invalid-name"] !== summary.release.omissions["invalid-name"]
+      || (summaryPolicy === BOUNDED_NAME_OMISSION_POLICY && (
+        menu.sourceObservationCount !== summary.release.sourceObservationCount
+        || menu.publishedObservationCount !== summary.release.publishedObservationCount))) {
+      throw new Error("Final candidate manifest differs from staged release evidence.");
+    }
+    assertStandingPublicationPolicy({ policy: summaryPolicy, operation: summary.operation, menu });
+  }
   if (!options.productionRef && summary.authorization.standingPolicy !== undefined) {
     throw new Error("Manual submission cannot claim standing authority.");
   }
@@ -630,6 +651,8 @@ export function createFlatReceipt(options: {
     receiptVersion: "lionlog.pages-flat-receipt.v1",
     recordedAt: recordedAt.toISOString(),
     operation: summary.operation,
+    ...(summary.authorization.standingPolicy === BOUNDED_NAME_OMISSION_POLICY
+      ? { standingPolicy: summary.authorization.standingPolicy } : {}),
     workflow: summary.workflow,
     candidate: summary.candidate,
     ci: summary.ci,
@@ -721,6 +744,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       now: new Date(values.get("--now") ?? Date.now()),
       productionRef,
       productionSha: values.get("--production-sha"),
+      standingPolicy: productionRef ? required("--standing-policy") : undefined,
+      candidateManifestBytes: productionRef ? await readFile(required("--candidate-manifest")) : undefined,
       checkpoint: loaded?.checkpoint,
       checkpointPublicProof,
     });

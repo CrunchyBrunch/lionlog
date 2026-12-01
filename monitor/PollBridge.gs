@@ -12,7 +12,7 @@ function pollLionLogMonitorDispatch(now, day, token, previous) {
   const current = complete && proof.date === day;
   const evidence = collectLionLogMonitorEvidence(new Date(now), {
     completeEvidence: complete,
-    knownGood: complete && proof.coverage === 'complete' && proof.omitted === 0,
+    knownGood: complete && (proof.boundedCoverage ?? (proof.coverage === 'complete' && proof.omitted === 0)),
     integrity: complete ? (proof.match ? 'match' : 'mismatch') : null,
     publishedDate: complete ? proof.date : null,
     freshUntil: complete ? proof.fresh : null,
@@ -37,6 +37,21 @@ function pollLionLogMonitorDispatch(now, day, token, previous) {
   // An omitted key leaves the existing incident in place in dryRunPoll.
   const alerts = Object.fromEntries(evaluated.events.map(event => [event.key, event.status === 'alert']));
   return { alerts, detail: evidence };
+}
+
+function hasLionLogMonitorBoundedCoverage(receipt, menu) {
+  if (receipt.standingPolicy !== 'BOUNDED_INVALID_NAME_V1' || receipt.operation !== 'promote') return false;
+  const source = menu.sourceObservationCount;
+  const published = menu.publishedObservationCount;
+  const omitted = menu.omissions?.['invalid-name'];
+  return [source, published, omitted].every(value => Number.isSafeInteger(value) && value >= 0)
+    && Object.keys(menu.omissions).length === 1 && source - published === omitted
+    && (source === 0 || published > 0) && omitted <= 2 && omitted * 100 <= source
+    && menu.coverage === (omitted === 0 ? 'complete' : 'partial')
+    && receipt.release.serviceDate === menu.serviceDate && receipt.release.coverage === menu.coverage
+    && receipt.release.sourceObservationCount === source && receipt.release.publishedObservationCount === published
+    && receipt.release.omissions?.['invalid-name'] === omitted
+    && Object.keys(receipt.release.omissions).length === 1;
 }
 
 function readLionLogMonitorAdmission(run, token, day, now) {
