@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { canonicalEvidenceDigest, validatePublishedIncidentRecord, verifyPublishedDecision } from "../scripts/published-incident.ts";
 import { readBoundArtifact, readPublishedJobLog, verifyExternalPublishedEvidence, verifyParsedPublishedArtifacts } from "../scripts/published-incident-collection.ts";
-import { readPublicPredecessor } from "../scripts/published-final-predecessor.ts";
+import { observePublishedPredecessor, readPublicPredecessor } from "../scripts/published-final-predecessor.ts";
 import { collectPagesAttemptHistory } from "../scripts/collect-pages-attempt-history.ts";
 
 const fixturePath = new URL("./fixtures/published-incident-record.json", import.meta.url);
@@ -95,6 +95,12 @@ test("PM decision requires the exact unedited comment and a complete comment lis
     return value === undefined ? new Response("missing", { status: 404 }) : new Response(JSON.stringify(value), { status: 200 });
   };
   assert.equal((await verifyPublishedDecision(incident, fetchImpl)).commentId, comment.id);
+  // A valid review still cannot satisfy the legacy helper if the later known-good
+  // receipt sits at the checkpoint boundary and is absent from the collected suffix.
+  await assert.rejects(observePublishedPredecessor({
+    record: incident, expectedReleaseId: "86c0bb964368c5f0ebec53e4b68e5f955460a0a285d3a4845106d5b81992d8f7",
+    laterKnownGood: false, now: () => new Date("2026-12-02T10:41:23.000Z"), fetchImpl,
+  }), /^Error: Later public predecessor lacks an independently known-good attempt\.$/);
   const listRoute = `/repos/CrunchyBrunch/lionlog/issues/${incident.decision.pullRequestNumber}/comments?per_page=100&page=1`;
   for (const [field, value] of [
     ["id", comment.id + 1], ["issue_url", "https://api.github.com/repos/CrunchyBrunch/lionlog/issues/26"],

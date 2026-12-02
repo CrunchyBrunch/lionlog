@@ -425,7 +425,15 @@ jobs:
           node --experimental-strip-types scripts/collect-pages-attempt-history.ts \
             --output=work/supported-pages-final/prior-attempts.json \
             --incidents=infrastructure/publication/pages-incident-history.json "${EXTRA_ARGS[@]}"
-          if [[ "$(jq '[.incidents[] | select(.outcome == "resolved-published-browser-unverified")] | length' infrastructure/publication/pages-incident-history.json)" == 1 ]]; then
+          # Automatic history starts after the signed checkpoint. The final verifier
+          # still requires the checkpoint to cover any omitted incident and prove its public inventory.
+          PUBLISHED_INCIDENT_PROOF="$(jq -nr --arg mode "$PUBLICATION_MODE" \
+            --slurpfile history infrastructure/publication/pages-incident-history.json \
+            --slurpfile prior work/supported-pages-final/prior-attempts.json '
+              [$history[0].incidents[] | select(.outcome == "resolved-published-browser-unverified")] as $published
+              | ($published | length) == 1 and ($mode != "automatic" or any($prior[0][];
+                  .runId == $published[0].runId and .runAttempt == $published[0].runAttempt))')"
+          if [[ "$PUBLISHED_INCIDENT_PROOF" == true ]]; then
             node --experimental-strip-types scripts/published-final-predecessor.ts \
               --incidents=infrastructure/publication/pages-incident-history.json \
               --prior=work/supported-pages-final/prior-attempts.json \
