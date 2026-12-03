@@ -10,7 +10,7 @@ diff --git a/Code.gs b/Code.gs
    const bound=signed && cp.publication.receiptSha256===receipt.digest && cp.publication.manifestSha256===manifest.digest && cp.publication.releaseId===m.releaseId && r.release.id===m.releaseId && r.workflow.runId===cp.boundary.runId && r.workflow.runAttempt===cp.boundary.runAttempt && r.candidate.sourceSha===m.source.commitSha && cp.publication.sourceSha===m.source.commitSha && r.knownGood===true && r.unresolved===false && r.public.inventoryVerified && r.public.browserVerified && r.public.markerVerified;
 -  return {state,marker:marker.releaseId,release:m.releaseId,date:m.menu.serviceDate,fresh:Date.parse(m.menu.earliestFreshUntil),bound,match:marker.releaseId===m.releaseId && hashed(response.getContent())===m.marker.sha256,coverage:m.menu.coverage,omitted:m.menu.omissions['invalid-name'],candidate:m.source.workflowRunId,promotion:r.workflow.runId};
 +  const proof={state,marker:marker.releaseId,release:m.releaseId,date:m.menu.serviceDate,fresh:Date.parse(m.menu.earliestFreshUntil),bound,match:marker.releaseId===m.releaseId && hashed(response.getContent())===m.marker.sha256,coverage:m.menu.coverage,omitted:m.menu.omissions['invalid-name'],candidate:m.source.workflowRunId,promotion:r.workflow.runId};
-+  if (r.standingPolicy === 'BOUNDED_INVALID_NAME_V1') {
++  if (isLionLogMonitorBoundedPolicy(r.standingPolicy)) {
 +    proof.boundedCoverage = bound && isLionLogMonitorReleaseBound(commit, cp, r, m) && hasLionLogMonitorBoundedCoverage(r, m.menu);
 +  }
 +  if (external) {

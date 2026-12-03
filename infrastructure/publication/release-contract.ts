@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PSU_RELEASE_MAXIMUM_QUERIES } from "../psu/constants.ts";
 
 export const PUBLICATION_MANIFEST_VERSION = "lionlog.pages-release.v2";
 export const PUBLICATION_RECEIPT_VERSION = "lionlog.pages-candidate-receipt.v2";
@@ -49,7 +50,7 @@ const menuMetadataSchema = z.object({
   coverage: z.enum(["complete", "partial"]),
   sourceObservationCount: z.number().int().min(0).max(100_000),
   publishedObservationCount: z.number().int().min(0).max(100_000),
-  omissions: z.object({ "invalid-name": z.number().int().min(0).max(5) }).strict(),
+  omissions: z.object({ "invalid-name": z.number().int().min(0).max(PSU_RELEASE_MAXIMUM_QUERIES) }).strict(),
   snapshotCount: z.number().int().min(1).max(2_000),
 }).strict();
 

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { scheduledOpportunity, runDailyPublication, type DailyApi } from "../scripts/run-daily-publication.ts";
-import { assertStandingPublicationPolicy, BOUNDED_NAME_OMISSION_POLICY, STANDING_PUBLICATION_POLICY }
+import { assertStandingPublicationPolicy, BOUNDED_NAME_OMISSION_POLICY, PERCENT_NAME_OMISSION_POLICY, STANDING_PUBLICATION_POLICY }
   from "../infrastructure/publication/standing-policy.ts";
 import { loadPublicationCheckpoint } from "../scripts/publication-checkpoint.ts";
 import { computePublicationReleaseId } from "../scripts/create-publication-bundle.ts";
@@ -274,17 +274,22 @@ async function completeSequenceFixture(sourceObservationCount?: number, omitted 
 
 test("receiver binds the bounded policy before dispatch and independently rejects cap and ratio violations", async () => {
   const now = new Date("2026-10-19T09:17:00Z");
-  for (const [source, omitted, allowed] of [[200, 2, true], [199, 2, false], [1_000, 3, false]] as const) {
+  const v1 = BOUNDED_NAME_OMISSION_POLICY;
+  const v2 = PERCENT_NAME_OMISSION_POLICY;
+  for (const [policy, source, omitted, allowed] of [
+    [v1, 200, 2, true], [v1, 199, 2, false], [v1, 1_000, 3, false],
+    [v2, 878, 8, true], [v2, 878, 9, false], [v2, 800, 8, true],
+  ] as const) {
     const fixture = await completeSequenceFixture(source, omitted);
     let checkpointReads = 0;
     const run = runDailyPublication({ ...fixed, api: fixture.api, now, wallNowMs: () => +now,
-      standingPolicy: BOUNDED_NAME_OMISSION_POLICY,
+      standingPolicy: policy,
       loadCheckpoint: async () => ({ checkpoint: { publication: { releaseId: checkpointReads++ === 0
         ? "c".repeat(64) : fixture.manifest.releaseId }, boundary: { runId: 101 } } }) as unknown as Awaited<ReturnType<typeof loadPublicationCheckpoint>>,
       observePublic: async () => ({ state: "present", releaseId: "c".repeat(64) }) });
     if (allowed) {
       await run;
-      assert.equal(fixture.dispatched[1].inputs.expected_standing_policy, BOUNDED_NAME_OMISSION_POLICY);
+      assert.equal(fixture.dispatched[1].inputs.expected_standing_policy, policy);
     } else {
       await assert.rejects(run, /standing policy/);
       assert.equal(fixture.dispatched.length, 1);

@@ -29,3 +29,17 @@ test("standing policy rejects independent cap, ratio, coverage, count and author
   assert.throws(() => check(partial(881, 0), "UNKNOWN"), /standing policy/);
   assert.throws(() => check(partial(881, 0), BOUNDED_NAME_OMISSION_POLICY, "rollback"), /standing policy/);
 });
+
+test("V2 accepts only reconciled invalid names up to exactly one percent", () => {
+  const policy = "BOUNDED_INVALID_NAME_V2";
+  for (const [source, omitted] of [[881, 2], [889, 2], [878, 3], [878, 8], [800, 8], [99, 0], [0, 0]]) {
+    assert.doesNotThrow(() => check(partial(source, omitted), policy));
+  }
+  for (const bad of [partial(878, 9), partial(799, 8), partial(99, 1),
+    { ...partial(878, 8), publishedObservationCount: 869 },
+    { ...partial(878, 8), coverage: "complete" },
+    { ...partial(878, 8), omissions: { "invalid-name": 8, structural: 1 } },
+  ]) assert.throws(() => check(bad, policy), /standing policy/);
+  assert.throws(() => check(partial(878, 3)), /standing policy/);
+  assert.throws(() => check(partial(878, 0), policy, "rollback"), /standing policy/);
+});

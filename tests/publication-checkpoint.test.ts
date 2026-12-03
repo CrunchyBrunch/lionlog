@@ -18,7 +18,7 @@ import { createFlatReceipt, isReviewedIncidentPredecessor, verifyFinalState, typ
 import { collectPagesAttemptHistory } from "../scripts/collect-pages-attempt-history.ts";
 import { advanceRefreshCheckpoint, assertTrustedWriterEnvironment } from "../scripts/advance-refresh-checkpoint.ts";
 import { assertTrustedBootstrapEnvironment } from "../scripts/bootstrap-publication-checkpoint.ts";
-import { BOUNDED_NAME_OMISSION_POLICY, STANDING_PUBLICATION_POLICY }
+import { BOUNDED_NAME_OMISSION_POLICY, PERCENT_NAME_OMISSION_POLICY, STANDING_PUBLICATION_POLICY }
   from "../infrastructure/publication/standing-policy.ts";
 import { validateKnownGoodReceipt } from "../scripts/supported-pages-release.ts";
 import { validatePublicationReleaseManifest } from "../infrastructure/publication/release-contract.ts";
@@ -836,9 +836,14 @@ test("bootstrap retains original writer, root, history, and manifest when caller
   assert.deepEqual(storedManifest, originalManifest);
 });
 
-test("final standing gate and signed checkpoint retain matching bounded partial counts", async () => {
+for (const standingPolicy of [BOUNDED_NAME_OMISSION_POLICY, PERCENT_NAME_OMISSION_POLICY] as const) {
+  test(`final standing gate and signed checkpoint retain matching partial counts under ${standingPolicy}`,
+    () => verifyBoundedCheckpoint(standingPolicy));
+}
+
+async function verifyBoundedCheckpoint(standingPolicy: typeof BOUNDED_NAME_OMISSION_POLICY | typeof PERCENT_NAME_OMISSION_POLICY) {
   const predecessor = publicationFixture();
-  const current = publicationFixture({ runId: 11, releaseIdValue: "7".repeat(64), sourceShaValue: sha, bounded: true });
+  const current = publicationFixture({ runId: 11, releaseIdValue: "7".repeat(64), sourceShaValue: sha, standingPolicy });
   const manifest = validatePublicationReleaseManifest(JSON.parse(current.manifestBytes.toString("utf8")));
   const menu = manifest.menu!;
   const incidents = { historyVersion: "lionlog.pages-incident-history.v1", incidents: [] };
@@ -863,7 +868,7 @@ test("final standing gate and signed checkpoint retain matching bounded partial 
     site: manifest.site, ci: { runId: 30 }, rollbackReceipt: null,
     staged: { artifactId: 40, artifactName: "lionlog-pages-11-1", artifactDigest: digest,
       artifactExpiresAt: expires, tarSha256: manifest.site.tarSha256 },
-    authorization: { standingPolicy: BOUNDED_NAME_OMISSION_POLICY, approvalExpiresAt, predecessorReleaseId: releaseId } };
+    authorization: { standingPolicy, approvalExpiresAt, predecessorReleaseId: releaseId } };
   const branch = "lionlog-production";
   const finalState = {
     repository: { id: 1_346_360_244, full_name: "CrunchyBrunch/lionlog" }, main: { sha },
@@ -877,12 +882,12 @@ test("final standing gate and signed checkpoint retain matching bounded partial 
   };
   const gate = { summary, state: finalState, incidents, now: new Date("2026-12-02T12:30:00.000Z"),
     checkpoint, checkpointPublicProof, productionRef: "refs/heads/" + branch, productionSha: sha,
-    standingPolicy: BOUNDED_NAME_OMISSION_POLICY, candidateManifestBytes: current.manifestBytes };
+    standingPolicy, candidateManifestBytes: current.manifestBytes };
   assert.equal(verifyFinalState(gate).release.coverage, "partial");
   assert.throws(() => verifyFinalState({ ...gate, standingPolicy: STANDING_PUBLICATION_POLICY }), /policy changed/);
   assert.throws(() => verifyFinalState({ ...gate, candidateManifestBytes: predecessor.manifestBytes }), /staged digest/);
   assert.throws(() => verifyFinalState({ ...gate, summary: { ...summary,
-    release: { ...release, sourceObservationCount: 201, publishedObservationCount: 199 } } }), /staged release evidence/);
+    release: { ...release, sourceObservationCount: menu.sourceObservationCount + 1, publishedObservationCount: menu.publishedObservationCount + 1 } } }), /staged release evidence/);
 
   // The December 2 workflow's checkpoint-bounded history omitted the reviewed October
   // incident and the October 30 known-good boundary. Replay that ordering with a signed-state fixture.
@@ -918,7 +923,7 @@ test("final standing gate and signed checkpoint retain matching bounded partial 
 
   const flat = createFlatReceipt({ summary, recordedAt: expires,
     official: { ...receipt.official, deploymentId: "fixture" }, publicChecks: receipt.public });
-  assert.equal(validateKnownGoodReceipt(flat).standingPolicy, BOUNDED_NAME_OMISSION_POLICY);
+  assert.equal(validateKnownGoodReceipt(flat).standingPolicy, standingPolicy);
   const newCheckpoint = await prepare(current, validated());
   const newState = { commitSha: "8".repeat(40), parentSha: state.commitSha,
     checkpointValue: newCheckpoint.checkpoint, receiptBytes: newCheckpoint.receiptBytes };
@@ -927,8 +932,8 @@ test("final standing gate and signed checkpoint retain matching bounded partial 
   assert.equal((await load(current.manifestBytes)).checkpoint.publication.releaseId, manifest.releaseId);
   await assert.rejects(load(), /missing its bound manifest/);
   await assert.rejects(prepare(publicationFixture({ runId: 11, releaseIdValue: manifest.releaseId, sourceShaValue: sha,
-    bounded: true, receiptCountsMismatch: true }), validated()), /coverage differs/);
-});
+    standingPolicy, receiptCountsMismatch: true }), validated()), /coverage differs/);
+}
 
 test("public proof is fresh, complete, and bound to the authenticated state commit", async () => {
   const fixture = publicationFixture({ runId: 11, releaseIdValue: "f".repeat(64) });
@@ -1185,19 +1190,20 @@ test("synthetic migration carries the covered boundary and rejects a stale paren
 });
 
 function publicationFixture(options: { driftPublic?: boolean; runId?: number; releaseIdValue?: string; sourceShaValue?: string;
-  bounded?: boolean; receiptCountsMismatch?: boolean } = {}) {
+  standingPolicy?: typeof BOUNDED_NAME_OMISSION_POLICY | typeof PERCENT_NAME_OMISSION_POLICY;
+  receiptCountsMismatch?: boolean } = {}) {
   const runId = options.runId ?? 10;
   const publishedReleaseId = options.releaseIdValue ?? releaseId;
   const fixtureSource = options.sourceShaValue ?? source;
   const receiptArtifactId = runId + 20;
   const catalogSha256 = "9".repeat(64);
-  const releaseKind = options.bounded ? "live" : "first-release-recovery";
-  const serviceDate = options.bounded ? "2026-12-02" : null;
-  const generatedAt = options.bounded ? "2026-12-02T12:00:00.000Z" : "2026-10-13T12:00:00.000Z";
+  const releaseKind = options.standingPolicy ? "live" : "first-release-recovery";
+  const serviceDate = options.standingPolicy ? "2026-12-02" : null;
+  const generatedAt = options.standingPolicy ? "2026-12-02T12:00:00.000Z" : "2026-10-13T12:00:00.000Z";
   const marker = {
     markerVersion: "lionlog.pages-release-marker.v1", releaseId: publishedReleaseId,
     releaseKind, sourceCommitSha: fixtureSource,
-    serviceDate, catalogSha256: options.bounded ? catalogSha256 : null, shellRevision: fixtureSource,
+    serviceDate, catalogSha256: options.standingPolicy ? catalogSha256 : null, shellRevision: fixtureSource,
     generatedAt,
   };
   const publicFiles = new Map<string, Buffer>([
@@ -1205,12 +1211,14 @@ function publicationFixture(options: { driftPublic?: boolean; runId?: number; re
     ["release.json", Buffer.from(JSON.stringify(marker))], ["robots.txt", Buffer.from("ok")], ["sw.js", Buffer.from("ok")],
   ]);
   const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
-  const menu = options.bounded ? { serviceDate, catalogPath: "menu-data/v2/catalog.json", catalogSha256,
+  const large = options.standingPolicy === PERCENT_NAME_OMISSION_POLICY;
+  const menu = options.standingPolicy ? { serviceDate, catalogPath: "menu-data/v2/catalog.json", catalogSha256,
     catalogVersion: "lionlog.psu-catalog.v3", snapshotSchemaVersion: "lionlog.psu-menu.v2", parserVersion: "psu-html.v2",
     generatedAt, retrievalStartedAt: "2026-12-02T11:30:00.000Z",
     retrievalCompletedAt: "2026-12-02T11:59:00.000Z", earliestFreshUntil: "2026-12-03T06:00:00.000Z",
-    earliestRetainUntil: "2026-12-04T12:00:00.000Z", coverage: "partial", snapshotCount: 5,
-    sourceObservationCount: 200, publishedObservationCount: 198, omissions: { "invalid-name": 2 },
+    earliestRetainUntil: "2026-12-04T12:00:00.000Z", coverage: "partial", snapshotCount: large ? 16 : 5,
+    sourceObservationCount: large ? 878 : 200, publishedObservationCount: large ? 870 : 198,
+    omissions: { "invalid-name": large ? 8 : 2 },
   } : null;
   if (menu) {
     const catalog = Buffer.from("{}");
@@ -1238,10 +1246,10 @@ function publicationFixture(options: { driftPublic?: boolean; runId?: number; re
   const manifestBytes = Buffer.from(JSON.stringify(manifest));
   const flatReceipt = {
     ...receipt, workflow: { ...receipt.workflow, runId },
-    ...(menu ? { operation: "promote", standingPolicy: BOUNDED_NAME_OMISSION_POLICY } : {}),
+    ...(menu ? { operation: "promote", standingPolicy: options.standingPolicy } : {}),
     release: { id: publishedReleaseId, ...(menu && { ...menu,
-      sourceObservationCount: options.receiptCountsMismatch ? 201 : 200,
-      publishedObservationCount: options.receiptCountsMismatch ? 199 : 198,
+      sourceObservationCount: menu.sourceObservationCount + (options.receiptCountsMismatch ? 1 : 0),
+      publishedObservationCount: menu.publishedObservationCount + (options.receiptCountsMismatch ? 1 : 0),
     }) },
     candidate: { ...receipt.candidate, sourceSha: fixtureSource, manifestSha256: hash(manifestBytes) },
   };

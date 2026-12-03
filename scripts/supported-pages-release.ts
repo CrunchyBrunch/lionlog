@@ -16,8 +16,9 @@ import {
   validatePublicationReleaseMarker,
   type PublicationReleaseManifest,
 } from "../infrastructure/publication/release-contract.ts";
-import { BOUNDED_NAME_OMISSION_POLICY, assertStandingPublicationPolicy, isStandingPublicationPolicy,
+import { assertStandingPublicationPolicy, isBoundedNameOmissionPolicy, isStandingPublicationPolicy,
   type StandingPublicationPolicy } from "../infrastructure/publication/standing-policy.ts";
+import { PSU_LEGACY_INVALID_NAME_OMISSION_LIMIT } from "../infrastructure/psu/constants.ts";
 import { deriveMenuEvidence } from "../infrastructure/publication/menu-evidence.ts";
 import { computePublicationReleaseId, sha256 } from "./create-publication-bundle.ts";
 import { extractPublicationTar, parsePublicationTar } from "./publication-tar.ts";
@@ -162,6 +163,8 @@ export async function verifySupportedCandidate(options: {
     assertStandingPublicationPolicy({ policy: options.standingPolicy, operation: options.operation, menu: manifest.menu });
   } else if (options.standingPolicy !== undefined) {
     throw new Error("Manual promotion cannot claim standing publication policy.");
+  } else if (manifest.menu.omissions["invalid-name"] > PSU_LEGACY_INVALID_NAME_OMISSION_LIMIT) {
+    throw new Error("Manual publication exceeds the existing omission limit.");
   }
   if (manifest.source.commitSha !== options.expectedSourceSha || manifest.source.workflowRunId !== options.candidateRunId) {
     throw new Error("Candidate manifest source identity mismatch.");
@@ -267,7 +270,7 @@ export async function verifySupportedCandidate(options: {
       serviceDate: manifest.menu.serviceDate,
       coverage: manifest.menu.coverage,
       omissions: manifest.menu.omissions,
-      ...(options.standingPolicy === BOUNDED_NAME_OMISSION_POLICY ? {
+      ...(isBoundedNameOmissionPolicy(options.standingPolicy) ? {
         sourceObservationCount: manifest.menu.sourceObservationCount,
         publishedObservationCount: manifest.menu.publishedObservationCount,
       } : {}),
@@ -437,7 +440,7 @@ export function validateKnownGoodReceipt(value: unknown): KnownGoodReceipt {
 }
 
 export function assertStandingReceiptMatchesManifest(receipt: KnownGoodReceipt, manifest: PublicationReleaseManifest): void {
-  if (receipt.standingPolicy !== BOUNDED_NAME_OMISSION_POLICY) return;
+  if (!isBoundedNameOmissionPolicy(receipt.standingPolicy)) return;
   const menu = manifest.menu;
   if (!menu || receipt.release.serviceDate !== menu.serviceDate || receipt.release.coverage !== menu.coverage
     || receipt.release.omissions?.["invalid-name"] !== menu.omissions["invalid-name"]
