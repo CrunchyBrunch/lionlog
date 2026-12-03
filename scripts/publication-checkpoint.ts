@@ -5,7 +5,7 @@ import {
   TARGET_BASE_PATH,
   TARGET_ORIGIN,
 } from "../infrastructure/publication/release-contract.ts";
-import { BOUNDED_NAME_OMISSION_POLICY } from "../infrastructure/publication/standing-policy.ts";
+import { isBoundedNameOmissionPolicy } from "../infrastructure/publication/standing-policy.ts";
 import { assertStandingReceiptMatchesManifest, branchFromProductionRef, validateKnownGoodReceipt } from "./supported-pages-release.ts";
 import { validatePublicationReleaseManifest, PROMOTION_WORKFLOW_ID } from "../infrastructure/publication/release-contract.ts";
 import { collectPagesAttemptHistory } from "./collect-pages-attempt-history.ts";
@@ -356,7 +356,7 @@ export async function loadPublicationCheckpoint(options: {
   const manifest = manifestBytes && assertCheckpointManifestBytes(checkpoint, manifestBytes);
   const receipt = validateKnownGoodReceipt(JSON.parse(receiptBytes.toString("utf8")));
   if (manifest) assertStandingReceiptMatchesManifest(receipt, manifest);
-  else if (receipt.standingPolicy === BOUNDED_NAME_OMISSION_POLICY) {
+  else if (isBoundedNameOmissionPolicy(receipt.standingPolicy)) {
     throw new Error("Standing checkpoint is missing its bound manifest.");
   }
   const refAfter = await githubJson(fetchImpl, options.token, STATE_REF_API) as Record<string, unknown>;

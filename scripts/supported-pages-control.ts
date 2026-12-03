@@ -14,7 +14,7 @@ import {
 } from "../infrastructure/publication/release-contract.ts";
 import type { ValidatedRelease } from "./supported-pages-release.ts";
 import { ACTION_HEADROOM_MS } from "./supported-pages-release.ts";
-import { BOUNDED_NAME_OMISSION_POLICY, assertStandingPublicationPolicy } from "../infrastructure/publication/standing-policy.ts";
+import { assertStandingPublicationPolicy, isBoundedNameOmissionPolicy } from "../infrastructure/publication/standing-policy.ts";
 import { assertExpectedPredecessor, validateExpectedPredecessor, type PublicReleaseObservation } from "./public-release-state.ts";
 import type {
   IncidentCollectionEvidence,
@@ -195,7 +195,7 @@ export function verifyFinalState(options: {
     if (!menu || manifest.releaseId !== summary.release.id || manifest.source.workflowRunId !== summary.candidate.runId
       || manifest.source.commitSha !== summary.candidate.sourceSha || menu.serviceDate !== summary.release.serviceDate
       || menu.coverage !== summary.release.coverage || menu.omissions["invalid-name"] !== summary.release.omissions["invalid-name"]
-      || (summaryPolicy === BOUNDED_NAME_OMISSION_POLICY && (
+      || (isBoundedNameOmissionPolicy(summaryPolicy) && (
         menu.sourceObservationCount !== summary.release.sourceObservationCount
         || menu.publishedObservationCount !== summary.release.publishedObservationCount))) {
       throw new Error("Final candidate manifest differs from staged release evidence.");
@@ -651,7 +651,7 @@ export function createFlatReceipt(options: {
     receiptVersion: "lionlog.pages-flat-receipt.v1",
     recordedAt: recordedAt.toISOString(),
     operation: summary.operation,
-    ...(summary.authorization.standingPolicy === BOUNDED_NAME_OMISSION_POLICY
+    ...(isBoundedNameOmissionPolicy(summary.authorization.standingPolicy)
       ? { standingPolicy: summary.authorization.standingPolicy } : {}),
     workflow: summary.workflow,
     candidate: summary.candidate,

@@ -305,6 +305,34 @@ test("release report enforces per-query, one-percent, absolute, all-lost, and me
   assert.throws(() => validatePsuReleaseReport({ ...permitted, coverage: "complete" }), /coverage status/i);
 });
 
+test("V2 field-release reports permit only exact one-percent omissions across usable queries", () => {
+  const base = releaseReportFixture();
+  const candidate = (source: number, omitted: number) => ({
+    ...base,
+    standingPolicy: "BOUNDED_INVALID_NAME_V2",
+    queryCount: 10, itemCount: source - omitted, coverage: "partial",
+    sourceObservationCount: source, publishedObservationCount: source - omitted,
+    omissions: { "invalid-name": omitted },
+    queries: base.queries.flatMap(query => [query, { ...query, mealPeriodId: "breakfast", sourceMeal: "Breakfast" }])
+      .map((query, index) => {
+        const observed = Math.floor(source / 10) + (index < source % 10 ? 1 : 0);
+        const lost = index < omitted ? 1 : 0;
+        return { ...query, recognizedEmpty: false, coverage: lost ? "partial" : "complete", itemCount: observed - lost,
+          sourceObservationCount: observed, publishedObservationCount: observed - lost,
+          omissions: { "invalid-name": lost }, snapshotId: "psu:snapshot:v2:" + String(index).padStart(64, "0") };
+      }),
+  });
+  assert.equal(validatePsuReleaseReport(candidate(878, 8)).omissions["invalid-name"], 8);
+  assert.equal(validatePsuReleaseReport(candidate(800, 8)).omissions["invalid-name"], 8);
+  assert.throws(() => validatePsuReleaseReport(candidate(878, 9)), /omission threshold/);
+  assert.throws(() => validatePsuReleaseReport({ ...candidate(878, 8), standingPolicy: undefined }), /omission threshold/);
+  const report = candidate(878, 8);
+  assert.throws(() => validatePsuReleaseReport({ ...report, queries: report.queries.slice(1) }), /query count/);
+  assert.throws(() => validatePsuReleaseReport({ ...report,
+    queries: report.queries.map((query, index) => index === 0 ? { ...query, recognizedEmpty: true } : query),
+  }), /empty status/);
+});
+
 test("live release workflow is manual-only and has no deployment privilege or step", async () => {
   const workflow = await readFile(path.resolve(".github/workflows/build-live-menu-artifact.yml"), "utf8");
   assert.match(workflow, /workflow_dispatch:/);

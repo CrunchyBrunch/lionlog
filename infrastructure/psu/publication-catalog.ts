@@ -2,7 +2,9 @@ import { z } from "zod";
 import {
   getPsuHall,
   getPsuMealPeriod,
+  PSU_LEGACY_INVALID_NAME_OMISSION_LIMIT,
   PSU_PARSER_VERSION,
+  PSU_RELEASE_MAXIMUM_QUERIES,
   PSU_SNAPSHOT_VERSION,
 } from "./constants.ts";
 import { PsuStructuralError } from "./errors.ts";
@@ -11,7 +13,7 @@ import type { BrowserPsuMenuSnapshot } from "./snapshot-contract.ts";
 export const PSU_CATALOG_VERSION = "lionlog.psu-catalog.v3";
 export const PSU_MENU_DATA_PATH = "./menu-data/v2/catalog.json";
 
-const omissionSchema = z.object({ "invalid-name": z.number().int().min(0).max(5) }).strict();
+const omissionSchema = z.object({ "invalid-name": z.number().int().min(0).max(PSU_RELEASE_MAXIMUM_QUERIES) }).strict();
 const coverageStatusSchema = z.enum(["complete", "partial"]);
 
 export const psuPublicationCatalogSchema = z.object({
@@ -82,7 +84,11 @@ export const psuPublicationCatalogSchema = z.object({
     || catalog.publication.itemCount !== publishedObservationCount
     || catalog.publication.omissions["invalid-name"] !== invalidNameOmissions
   ) context.addIssue({ code: "custom", message: "Catalog publication coverage totals are inconsistent." });
-  const allowedOmissions = Math.min(5, Math.max(1, Math.floor(sourceObservationCount * 0.01)));
+  // Field-release bytes can be produced under either report policy. Historical
+  // field releases may contain one omission below 100 observations.
+  const fieldLimit = Math.max(1, Math.floor(sourceObservationCount / 100));
+  const allowedOmissions = catalog.publication.mode === "field-release" ? fieldLimit
+    : Math.min(PSU_LEGACY_INVALID_NAME_OMISSION_LIMIT, fieldLimit);
   if (invalidNameOmissions > allowedOmissions) {
     context.addIssue({ code: "custom", message: "Catalog exceeded its invalid-name omission threshold." });
   }

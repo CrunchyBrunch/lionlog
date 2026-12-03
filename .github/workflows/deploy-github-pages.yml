@@ -89,7 +89,8 @@ jobs:
         vars.LIONLOG_PRODUCTION_REF == github.ref &&
         vars.LIONLOG_PRODUCTION_SHA == github.sha &&
         (vars.LIONLOG_STANDING_PUBLICATION_POLICY == 'COMPLETE_COVERAGE_V1' ||
-         vars.LIONLOG_STANDING_PUBLICATION_POLICY == 'BOUNDED_INVALID_NAME_V1') &&
+         vars.LIONLOG_STANDING_PUBLICATION_POLICY == 'BOUNDED_INVALID_NAME_V1' ||
+         vars.LIONLOG_STANDING_PUBLICATION_POLICY == 'BOUNDED_INVALID_NAME_V2') &&
         inputs.expected_standing_policy == vars.LIONLOG_STANDING_PUBLICATION_POLICY &&
         vars.LIONLOG_PUBLICATION_WRITER_ID != '' &&
         inputs.expected_source_sha == vars.LIONLOG_PRODUCTION_SHA)) &&

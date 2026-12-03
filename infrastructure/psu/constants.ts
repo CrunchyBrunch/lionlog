@@ -1,5 +1,8 @@
 import type { DiningHall, MealPeriod } from "../../domain/dining.ts";
 
+export const PSU_RELEASE_MAXIMUM_QUERIES = 20;
+export const PSU_LEGACY_INVALID_NAME_OMISSION_LIMIT = 5;
+
 export const PSU_SOURCE_ORIGIN = "https://www.absecom.psu.edu";
 export const PSU_MENU_PATH = "/menus/user-pages/daily-menu.cfm";
 export const PSU_NUTRITION_PATH = "/menus/user-pages/nutrition-label.cfm";

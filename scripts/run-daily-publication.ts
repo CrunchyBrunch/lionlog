@@ -11,7 +11,7 @@ import { loadPublicationCheckpoint } from "./publication-checkpoint.ts";
 import { observePublicRelease } from "./public-release-state.ts";
 import { assertRefreshConfiguration, LATEST_DAILY_START_MINUTE, PROPOSED_PRIMARY_MINUTE,
   PROPOSED_PRIMARY_WINDOW_MINUTES, type RefreshConfiguration } from "./refresh-policy.ts";
-import { BOUNDED_NAME_OMISSION_POLICY, assertStandingPublicationPolicy, isStandingPublicationPolicy } from "../infrastructure/publication/standing-policy.ts";
+import { assertStandingPublicationPolicy, isBoundedNameOmissionPolicy, isStandingPublicationPolicy } from "../infrastructure/publication/standing-policy.ts";
 import { LIVE_CANDIDATE_WORKFLOW_ID, PROMOTION_WORKFLOW_ID, publicationCandidateReceiptSchema,
   validatePublicationReleaseManifest } from "../infrastructure/publication/release-contract.ts";
 
@@ -310,7 +310,7 @@ export async function runDailyPublication(options: {
   const promotionRunId = await boundedApi.dispatch(PROMOTION, branch, {
     publication_mode: "automatic", operation: "promote", candidate_run_id: String(candidateRunId),
     // Older pinned promotion workflows only support the complete-coverage policy.
-    ...(options.standingPolicy === BOUNDED_NAME_OMISSION_POLICY ? { expected_standing_policy: options.standingPolicy } : {}),
+    ...(isBoundedNameOmissionPolicy(options.standingPolicy) ? { expected_standing_policy: options.standingPolicy } : {}),
     candidate_artifact_id: String(candidate.id), candidate_artifact_digest: candidate.digest,
     candidate_manifest_sha256: manifestDigest, expected_release_id: manifest.releaseId,
     expected_source_sha: config.productionSha, expected_service_date: serviceDate,

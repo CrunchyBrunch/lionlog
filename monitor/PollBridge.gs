@@ -39,14 +39,19 @@ function pollLionLogMonitorDispatch(now, day, token, previous) {
   return { alerts, detail: evidence };
 }
 
+function isLionLogMonitorBoundedPolicy(policy) {
+  return policy === 'BOUNDED_INVALID_NAME_V1' || policy === 'BOUNDED_INVALID_NAME_V2';
+}
+
 function hasLionLogMonitorBoundedCoverage(receipt, menu) {
-  if (receipt.standingPolicy !== 'BOUNDED_INVALID_NAME_V1' || receipt.operation !== 'promote') return false;
+  if (!isLionLogMonitorBoundedPolicy(receipt.standingPolicy) || receipt.operation !== 'promote') return false;
   const source = menu.sourceObservationCount;
   const published = menu.publishedObservationCount;
   const omitted = menu.omissions?.['invalid-name'];
   return [source, published, omitted].every(value => Number.isSafeInteger(value) && value >= 0)
     && Object.keys(menu.omissions).length === 1 && source - published === omitted
-    && (source === 0 || published > 0) && omitted <= 2 && omitted * 100 <= source
+    && (source === 0 || published > 0) && omitted * 100 <= source
+    && (receipt.standingPolicy === 'BOUNDED_INVALID_NAME_V2' || omitted <= 2)
     && menu.coverage === (omitted === 0 ? 'complete' : 'partial')
     && receipt.release.serviceDate === menu.serviceDate && receipt.release.coverage === menu.coverage
     && receipt.release.sourceObservationCount === source && receipt.release.publishedObservationCount === published

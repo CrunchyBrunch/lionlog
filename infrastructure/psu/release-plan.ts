@@ -1,6 +1,9 @@
 import { z } from "zod";
+import { PERCENT_NAME_OMISSION_POLICY } from "../publication/standing-policy.ts";
 import type { MenuQuery } from "../../domain/dining.ts";
-import { getPsuHall, getPsuMealPeriod, sourceDateFromIso } from "./constants.ts";
+import { getPsuHall, getPsuMealPeriod, PSU_LEGACY_INVALID_NAME_OMISSION_LIMIT,
+  PSU_RELEASE_MAXIMUM_QUERIES, sourceDateFromIso } from "./constants.ts";
+export { PSU_RELEASE_MAXIMUM_QUERIES } from "./constants.ts";
 import { PsuStructuralError } from "./errors.ts";
 import type { ParsedPsuMealOption } from "./menu-parser.ts";
 
@@ -11,7 +14,6 @@ export const PSU_RELEASE_HALL_IDS = [
   "psu:campus:16",
   "psu:campus:17",
 ] as const;
-export const PSU_RELEASE_MAXIMUM_QUERIES = 20;
 export const PSU_RELEASE_MAXIMUM_ITEMS = 5_000;
 export const PSU_RELEASE_WORKFLOW_TIMEOUT_MS = 45 * 60 * 1_000;
 export const PSU_RELEASE_NON_INGESTION_RESERVE_MS = 10 * 60 * 1_000;
@@ -30,7 +32,6 @@ export const PSU_RELEASE_REQUEST_BUDGET = derivePsuReleaseRequestBudget({
 export const PSU_RELEASE_MAXIMUM_REQUESTS = PSU_RELEASE_REQUEST_BUDGET.maximumUpstreamAttempts;
 export const PSU_RELEASE_MAXIMUM_UNIQUE_NUTRITION_OBSERVATIONS =
   PSU_RELEASE_REQUEST_BUDGET.maximumUniqueNutritionObservations;
-export const PSU_RELEASE_MAXIMUM_INVALID_NAME_OMISSIONS = 5;
 
 export interface PsuReleaseRequestBudgetInput {
   readonly workflowTimeoutMs: number;
@@ -78,7 +79,7 @@ export function derivePsuReleaseRequestBudget(input: PsuReleaseRequestBudgetInpu
   };
 }
 
-const omissionSchema = z.object({ "invalid-name": z.number().int().min(0).max(PSU_RELEASE_MAXIMUM_INVALID_NAME_OMISSIONS) }).strict();
+const omissionSchema = z.object({ "invalid-name": z.number().int().min(0).max(PSU_RELEASE_MAXIMUM_QUERIES) }).strict();
 
 const querySchema = z.object({
   serviceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -97,6 +98,7 @@ const querySchema = z.object({
 
 export const psuReleaseReportSchema = z.object({
   reportVersion: z.literal("lionlog.psu-field-release-report.v2"),
+  standingPolicy: z.literal(PERCENT_NAME_OMISSION_POLICY).optional(),
   serviceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   commitSha: z.string().regex(/^[a-f0-9]{40}$/),
   startedAt: z.string().datetime({ offset: true }),
@@ -134,10 +136,9 @@ export const psuReleaseReportSchema = z.object({
     || report.omissions["invalid-name"] !== invalidNameOmissions
     || report.itemCount !== publishedObservationCount
   ) context.addIssue({ code: "custom", message: "Release coverage totals are inconsistent." });
-  const allowedOmissions = Math.min(
-    PSU_RELEASE_MAXIMUM_INVALID_NAME_OMISSIONS,
-    Math.max(1, Math.floor(sourceObservationCount * 0.01)),
-  );
+  const onePercent = Math.floor(sourceObservationCount / 100);
+  const allowedOmissions = report.standingPolicy === PERCENT_NAME_OMISSION_POLICY ? onePercent
+    : Math.min(PSU_LEGACY_INVALID_NAME_OMISSION_LIMIT, Math.max(1, onePercent));
   if (invalidNameOmissions > allowedOmissions) {
     context.addIssue({ code: "custom", message: "Release exceeded its invalid-name omission threshold." });
   }

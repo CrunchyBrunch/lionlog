@@ -20,6 +20,7 @@ import { PsuHttpRetriever } from "../infrastructure/psu/retriever.ts";
 import { FilePsuSnapshotStore } from "../infrastructure/psu/snapshot-store.ts";
 import { assertTrustedReleaseIngestionEnvironment } from "../infrastructure/psu/trusted-release-guard.ts";
 import { PsuRetrievalError } from "../infrastructure/psu/errors.ts";
+import { PERCENT_NAME_OMISSION_POLICY } from "../infrastructure/publication/standing-policy.ts";
 import { validateRefreshAccounting } from "./refresh-policy.ts";
 
 assertTrustedReleaseIngestionEnvironment();
@@ -30,6 +31,7 @@ const cacheDirectory = path.resolve(argumentsByName.get("cache-dir") ?? "work/ps
 const reportPath = path.resolve(argumentsByName.get("report") ?? "work/psu-field-release/report.json");
 const startedAt = new Date();
 const automatic = process.env.LIONLOG_REFRESH_MODE === "automatic";
+const percentPolicy = automatic && process.env.LIONLOG_STANDING_PUBLICATION_POLICY === PERCENT_NAME_OMISSION_POLICY;
 if (automatic && process.env.LIONLOG_REFRESH_OPPORTUNITY !== "primary"
   && process.env.LIONLOG_REFRESH_OPPORTUNITY !== "recovery") {
   throw new Error("Verified automatic refresh opportunity is missing.");
@@ -126,6 +128,7 @@ try {
 
 const report = validatePsuReleaseReport({
   reportVersion: "lionlog.psu-field-release-report.v2",
+  ...(percentPolicy ? { standingPolicy: PERCENT_NAME_OMISSION_POLICY } : {}),
   serviceDate,
   commitSha: process.env.GITHUB_SHA,
   startedAt: startedAt.toISOString(),

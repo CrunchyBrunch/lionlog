@@ -229,6 +229,7 @@ test('actual external poll recovers once after bound admission and signed curren
 
 test('actual poll accepts partial coverage only when signed receipt counts bind the new policy', () => {
   const standingPolicy = 'BOUNDED_INVALID_NAME_V1';
+  const percentPolicy = 'BOUNDED_INVALID_NAME_V2';
   for (const [options, accepted] of [
     [{ standingPolicy }, true],
     [{}, false],
@@ -237,6 +238,10 @@ test('actual poll accepts partial coverage only when signed receipt counts bind 
     [{ standingPolicy, receiptPublishedCount: 197 }, false],
     [{ standingPolicy, omitted: 0, receiptPublishedCount: 199 }, false],
     [{ standingPolicy, signed: false }, false],
+    [{ standingPolicy: percentPolicy, omitted: 8, observedCount: 878 }, true],
+    [{ standingPolicy: percentPolicy, omitted: 8, observedCount: 800 }, true],
+    [{ standingPolicy: percentPolicy, omitted: 9, observedCount: 878 }, false],
+    [{ standingPolicy: percentPolicy, omitted: 8, observedCount: 878, receiptPublishedCount: 869 }, false],
   ]) {
     const f = fixture({ omitted: 2, ...options, previous: { 'completion-freshness': true } });
     const result = f.poll();
