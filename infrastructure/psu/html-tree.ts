@@ -3,8 +3,8 @@ import { parse, type DefaultTreeAdapterTypes } from "parse5";
 export type HtmlNode = DefaultTreeAdapterTypes.Node;
 export type HtmlElement = DefaultTreeAdapterTypes.Element;
 
-export function parseHtml(html: string): DefaultTreeAdapterTypes.Document {
-  return parse(html);
+export function parseHtml(html: string, sourceCodeLocationInfo = false): DefaultTreeAdapterTypes.Document {
+  return parse(html, { sourceCodeLocationInfo });
 }
 
 export function isElement(node: HtmlNode): node is HtmlElement {

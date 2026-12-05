@@ -47,8 +47,10 @@ test("React-controlled historical date and target-wide offline reload use only v
     await replaceShellRevision(site);
     const snapshot = await historicalSnapshot();
     const dinnerSnapshot = await historicalDinnerSnapshot();
+    const emptySnapshot = await historicalEmptyBreakfastSnapshot();
     const snapshotUrl = "./snapshots/2026-08-31/11/lunch.json";
     const dinnerSnapshotUrl = "./snapshots/2026-09-01/11/dinner.json";
+    const emptySnapshotUrl = "./snapshots/2026-08-31/11/breakfast.json";
     const catalog = validatePsuPublicationCatalog({
       catalogVersion: PSU_CATALOG_VERSION,
       snapshotSchemaVersion: PSU_SNAPSHOT_VERSION,
@@ -62,9 +64,9 @@ test("React-controlled historical date and target-wide offline reload use only v
         hallIds: ["psu:campus:11"],
         retrievalStartedAt: null,
         retrievalCompletedAt: null,
-        expectedSnapshotCount: 2,
-        publishedSnapshotCount: 2,
-        recognizedEmptySnapshotCount: 0,
+        expectedSnapshotCount: 3,
+        publishedSnapshotCount: 3,
+        recognizedEmptySnapshotCount: 1,
         itemCount: snapshot.coverage.publishedObservationCount + dinnerSnapshot.coverage.publishedObservationCount,
         coverage: snapshot.coverage.status,
         sourceObservationCount: snapshot.coverage.sourceObservationCount + dinnerSnapshot.coverage.sourceObservationCount,
@@ -77,9 +79,11 @@ test("React-controlled historical date and target-wide offline reload use only v
       serviceDates: ["2026-08-31", "2026-09-01"],
       halls: [{ id: "psu:campus:11", displayName: getPsuHall("psu:campus:11").displayName }],
       mealPeriods: [{ id: "lunch", displayName: getPsuMealPeriod("lunch").displayName },
-        { id: "dinner", displayName: getPsuMealPeriod("dinner").displayName }],
+        { id: "dinner", displayName: getPsuMealPeriod("dinner").displayName },
+        { id: "breakfast", displayName: getPsuMealPeriod("breakfast").displayName }],
       snapshots: [catalogEntryForSnapshot(snapshot, snapshotUrl),
-        catalogEntryForSnapshot(dinnerSnapshot, dinnerSnapshotUrl)],
+        catalogEntryForSnapshot(dinnerSnapshot, dinnerSnapshotUrl),
+        catalogEntryForSnapshot(emptySnapshot, emptySnapshotUrl)],
     });
     const dataRoot = path.join(site, "menu-data", "v2");
     const snapshotPath = path.join(dataRoot, "snapshots", "2026-08-31", "11", "lunch.json");
@@ -89,6 +93,7 @@ test("React-controlled historical date and target-wide offline reload use only v
     await writeFile(path.join(dataRoot, "catalog.json"), `${JSON.stringify(catalog)}\n`);
     await writeFile(snapshotPath, `${JSON.stringify(snapshot)}\n`);
     await writeFile(dinnerPath, `${JSON.stringify(dinnerSnapshot)}\n`);
+    await writeFile(path.join(path.dirname(snapshotPath), "breakfast.json"), `${JSON.stringify(emptySnapshot)}\n`);
     await writeFile(path.join(site, "release.json"), `${JSON.stringify({ releaseId })}\n`);
 
     const server = createServer(async (request, response) => {
@@ -235,6 +240,19 @@ test("React-controlled historical date and target-wide offline reload use only v
           await waitForState((state) => state.selectedDate === "2026-08-31"
             && (state as { itemNames?: unknown[] }).itemNames?.length === itemNames.length);
           assert.equal(await evaluatePage(`document.querySelectorAll(".venue-option input:checked").length`), 0);
+          const chooseMeal = (meal: "breakfast" | "lunch") => evaluatePage(`(() => {
+            const select = document.querySelectorAll("select")[1];
+            const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+            setter.call(select, ${JSON.stringify(meal)});
+            select.dispatchEvent(new Event("change", { bubbles: true }));
+          })()`);
+          await chooseMeal("breakfast");
+          await waitForState((state) => state.selectedDate === "2026-08-31"
+            && (state as { sourceState?: string }).sourceState === "Source state: live"
+            && (state as { itemNames?: unknown[] }).itemNames?.length === 0);
+          assert.equal(await evaluatePage(`document.querySelector(".empty-state")?.textContent`), "PSU lists no breakfast items.");
+          await chooseMeal("lunch");
+          await waitForState((state) => (state as { itemNames?: unknown[] }).itemNames?.length === itemNames.length);
           await advance("2026-09-18T05:01:00.000Z");
           await evaluatePage("new Promise((resolve) => setTimeout(resolve, 350))");
           assert.equal((await waitForState(() => true)).selectedDate, "2026-08-31");
@@ -369,6 +387,15 @@ async function historicalDinnerSnapshot() {
   return buildPsuSnapshot({ serviceDate: "2026-09-01", hallId: "psu:campus:11", mealPeriodId: "dinner", venueIds: [] },
     menu, nutrition, { retrievedAt, cachedAt: retrievedAt, freshForMs: 18 * 60 * 60_000,
       retainForMs: 48 * 60 * 60_000 });
+}
+
+async function historicalEmptyBreakfastSnapshot() {
+  const html = (await readFile(path.join(fixtureRoot, "menu-server-empty.sanitized.html"), "utf8"))
+    .replaceAll("12/5/26", "8/31/26").replace('value="17" selected', 'value="11" selected');
+  const menu = parsePsuMenuHtml(html, { sourceCampusId: "11", sourceDate: "8/31/26", sourceMeal: "Breakfast" });
+  const retrievedAt = new Date(fixedBrowserNow);
+  return buildPsuSnapshot({ serviceDate: "2026-08-31", hallId: "psu:campus:11", mealPeriodId: "breakfast", venueIds: [] },
+    menu, new Map(), { retrievedAt, cachedAt: retrievedAt, freshForMs: 18 * 60 * 60_000, retainForMs: 48 * 60 * 60_000 });
 }
 
 async function replaceShellRevision(directory: string): Promise<void> {

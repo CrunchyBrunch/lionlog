@@ -78,6 +78,42 @@ test("menu parser validates the returned selected meal value instead of the requ
   );
 });
 
+test("the server-rendered PSU zero-results response resolves only its selected meal", async () => {
+  const html = await fixture("menu-server-empty.sanitized.html");
+  const expected = { sourceCampusId: "17", sourceDate: "12/5/26", sourceMeal: "Breakfast" };
+  assert.deepEqual(parsePsuMenuHtml(html, expected), { context: expected, empty: true, stations: [] });
+  for (const changed of [{ sourceCampusId: "11" }, { sourceDate: "12/6/26" }, { sourceMeal: "Lunch" }]) {
+    assert.throws(() => parsePsuMenuHtml(html, { ...expected, ...changed }), /did not echo the requested/);
+  }
+});
+
+test("zero-results wording cannot substitute for an unfiltered, complete response", async () => {
+  const html = await fixture("menu-server-empty.sanitized.html");
+  const expected = { sourceCampusId: "17", sourceDate: "12/5/26", sourceMeal: "Breakfast" };
+  const alert = /<div class="daily-menu-empty-state[\s\S]*?<\/div>/;
+  for (const unsafe of [
+    html.replace(alert, ""),
+    html.replace(alert, (match) => `<template>${match}</template>`),
+    html.replace(alert, (match) => match.replace('role="alert"', 'role="alert" style="display: none"')),
+    html.replace("<main>", '<main aria-hidden="true">'),
+    html.replace('class="daily-menu-results-container"', 'class="daily-menu-results-container is-hidden"'),
+    html.replace('id="menuSearchInput"', 'id="menuSearchInput" value="apple"'),
+    html.replace('value="">Choose a category', 'value="dessert" selected>Choose a category'),
+    html.replace('id="clearMenuFilters" disabled', 'id="clearMenuFilters"'),
+    html.replace("Showing 0 of 0", "Showing 0 of 3"),
+    html.replace('id="menuItemsStatus"', 'id="unrelatedStatus"'),
+    html.replace('role="alert"', 'id="dailyMenuEmptyMessage" role="alert"'),
+    html.replace(alert, (match) => `${match}<p>Menu temporarily unavailable.</p>`),
+    html.slice(0, html.indexOf("</main>")),
+    html.replace('role="alert"', 'role="status"'),
+  ]) assert.throws(() => parsePsuMenuHtml(unsafe, expected), /neither validated items nor a recognized empty state/);
+  for (const item of ['<div class="daily-menu-item">Broken item</div>',
+    '<a href="nutrition-label.cfm?mid=900000001">Unexpected item</a>']) {
+    assert.throws(() => parsePsuMenuHtml(html.replace("</main>", `${item}</main>`), expected),
+      /empty state while containing source items/);
+  }
+});
+
 test("menu fixture changes fail closed at category, item, link, and dietary boundaries", async () => {
   const html = await fixture("menu-east-lunch.sanitized.html");
   const expected = {
