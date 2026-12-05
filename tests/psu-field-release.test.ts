@@ -133,6 +133,39 @@ test("trusted release guard requires the exact workflow, repository, ref, event,
   }
 });
 
+test("a server-empty breakfast and the populated meals export together with zero omissions", async () => {
+  const testDirectory = path.resolve("work/offline-structure-tests");
+  await mkdir(testDirectory, { recursive: true });
+  const root = await mkdtemp(path.join(testDirectory, "lionlog-offline-empty-"));
+  try {
+    const cache = path.join(root, "cache");
+    const reportPath = path.join(root, "report.json");
+    const output = path.join(root, "site");
+    const producer = spawnSync(process.execPath, ["--experimental-strip-types",
+      "--import=" + new URL("./fixtures/psu/producer-verified-empty-fixture.mjs", import.meta.url).href,
+      path.resolve("scripts/prepare-live-field-release.ts"), "--date=2026-12-05", `--cache-dir=${cache}`, `--report=${reportPath}`],
+    { cwd: root, encoding: "utf8", env: { ...process.env, ...authorizedEnvironment, LIONLOG_REFRESH_MODE: "manual" } });
+    assert.equal(producer.status, 0, producer.stderr);
+    const report = validatePsuReleaseReport(JSON.parse(await readFile(reportPath, "utf8")));
+    assert.equal(report.queries.length, 7);
+    assert.equal(report.itemCount, 12);
+    assert.deepEqual(report.omissions, { "invalid-name": 0 });
+    const empty = report.queries.filter(query => query.recognizedEmpty);
+    assert.equal(empty.length, 1);
+    assert.deepEqual([empty[0].hallId, empty[0].mealPeriodId, empty[0].itemCount, empty[0].omissions["invalid-name"]],
+      ["psu:campus:17", "breakfast", 0, 0]);
+    const exported = spawnSync(process.execPath, ["--experimental-strip-types", path.resolve("scripts/export-psu-static.ts"),
+      `--cache-dir=${cache}`, `--output-dir=${output}`, `--release-report=${reportPath}`], { cwd: root, encoding: "utf8" });
+    assert.equal(exported.status, 0, exported.stderr);
+    const catalog = JSON.parse(await readFile(path.join(output, "menu-data/v2/catalog.json"), "utf8"));
+    assert.equal(catalog.publication.recognizedEmptySnapshotCount, 1);
+    assert.equal(catalog.snapshots.length, 7);
+    assert.deepEqual(catalog.publication.omissions, { "invalid-name": 0 });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("automatic producer guard is inactive unless the exact approved production source is configured", () => {
   const automatic = {
     ...authorizedEnvironment,

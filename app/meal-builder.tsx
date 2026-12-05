@@ -332,7 +332,11 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
               ? "No validated live or saved menu is available for this context."
               : isSample
                 ? "No sample foods match this context."
-                : "No foods are listed for this context."}
+                : displayMenu.items.length === 0
+                  ? displayMenu.source.mode === "live"
+                    ? `PSU lists no ${periodName.toLowerCase()} items.`
+                    : `The saved PSU menu lists no ${periodName.toLowerCase()} items.`
+                  : "No foods are listed for this context."}
           </div>
         ) : (
           <div className={`menu-list ${isLoading ? "is-loading" : ""}`}>

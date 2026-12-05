@@ -6,6 +6,7 @@ import {
   firstDescendant,
   getAttribute,
   hasClass,
+  isElement,
   normalizeText,
   normalizedText,
   parseHtml,
@@ -65,7 +66,7 @@ export class PsuMenuStructureError extends PsuStructuralError {
 const nutritionLinkPattern = /^(?:\.\/)?nutrition-label\.cfm\?mid=(\d+)$/;
 
 export function parsePsuMenuHtml(html: string, expected: PsuMenuParseContext): ParsedPsuMenu {
-  const document = parseHtml(html);
+  const document = parseHtml(html, true);
   assertSelectedValue(document, "selCampus", expected.sourceCampusId);
   assertSelectedValue(document, "selMenuDate", expected.sourceDate);
   assertSelectedValue(document, "selMeal", expected.sourceMeal);
@@ -76,19 +77,27 @@ export function parsePsuMenuHtml(html: string, expected: PsuMenuParseContext): P
   const emptyMarkerElements = descendants(document, (element) =>
     hasClass(element, "daily-menu-empty") || getAttribute(element, "data-menu-empty") !== undefined
   );
-  const recognizedEmpty = emptyMarkerElements.some((element) =>
+  const legacyEmpty = emptyMarkerElements.some((element) =>
     /no (?:menu items|items|menu) (?:are )?available/i.test(normalizedText(element)));
 
-  if (recognizedEmpty && descendants(document, (element) =>
+  const serverEmptyAlert = firstDescendant(document, (element) =>
+    element.tagName === "div" && hasClass(element, "daily-menu-empty-state")
+    && getAttribute(element, "role") === "alert" && getAttribute(element, "aria-label") === "No items found"
+    && getAttribute(element, "id") !== "dailyMenuEmptyMessage" && normalizedText(element) === "No items found."
+    && element.parentNode !== null && isElement(element.parentNode)
+    && hasClass(element.parentNode, "daily-menu-results-container") && isCompleteVisibleElement(element));
+
+  if ((legacyEmpty || serverEmptyAlert) && descendants(document, (element) =>
     hasClass(element, "daily-menu-item") || hasClass(element, "daily-menu-item__link")
+      || (serverEmptyAlert !== undefined && isNutritionLink(element))
   ).length > 0) {
     throw new PsuStructuralError("PSU menu response claimed an empty state while containing source items.");
   }
 
+  const recognizedEmpty = legacyEmpty || (serverEmptyAlert !== undefined && isUnfilteredServerEmpty(document, serverEmptyAlert));
   if (itemCount === 0 && !recognizedEmpty) {
     const bound = (count: number) => Math.min(count, 1000);
-    const nutritionLinkCandidates = descendants(document, (element) =>
-      element.tagName === "a" && nutritionLinkPattern.test(getAttribute(element, "href") ?? ""));
+    const nutritionLinkCandidates = descendants(document, isNutritionLink);
     throw new PsuMenuStructureError({ stationSections: bound(categoryElements.length),
       itemElements: bound(descendants(document, (element) => hasClass(element, "daily-menu-item")).length),
       validatedItems: bound(itemCount), recognizedEmptyMarkers: 0,
@@ -97,6 +106,60 @@ export function parsePsuMenuHtml(html: string, expected: PsuMenuParseContext): P
   }
 
   return { context: expected, stations, empty: itemCount === 0 };
+}
+
+function isNutritionLink(element: HtmlElement): boolean {
+  return element.tagName === "a" && nutritionLinkPattern.test(getAttribute(element, "href") ?? "");
+}
+
+// This is the server's zero-result alert. The separate counter can also describe filtering.
+function isUnfilteredServerEmpty(document: ReturnType<typeof parseHtml>, alert: HtmlElement): boolean {
+  const containers = descendants(document, (element) => hasClass(element, "daily-menu-results-container"));
+  const container = containers[0];
+  if (containers.length !== 1 || container.tagName !== "div" || alert.parentNode !== container
+    || alert.childNodes.some(isElement)
+    || container.childNodes.some((node) => node !== alert && node.nodeName !== "#comment"
+      && (node.nodeName !== "#text" || normalizedText(node) !== ""))) return false;
+
+  const uniqueId = (id: string) => {
+    const matches = descendants(document, (element) => getAttribute(element, "id") === id);
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+  const form = uniqueId("frmMenuFilters");
+  if (form?.tagName !== "form" || form.parentNode !== container.parentNode || !isCompleteVisibleElement(form)) return false;
+  const formElements = new Set(descendants(form, () => true));
+  const search = uniqueId("menuSearchInput");
+  const category = uniqueId("categoryJumpSelect");
+  const clear = uniqueId("clearMenuFilters");
+  const status = uniqueId("menuItemsStatus");
+  if (search?.tagName !== "input" || category?.tagName !== "select" || clear?.tagName !== "button" || status?.tagName !== "span"
+    || ![search, category, clear, status].every((element) => formElements.has(element) && isCompleteVisibleElement(element))) return false;
+  const options = descendants(category, (element) => element.tagName === "option");
+  if (getAttribute(search, "type") !== "search" || normalizeText(getAttribute(search, "value") ?? "") !== ""
+    || options.length !== 1 || getAttribute(options[0], "value") !== ""
+    || getAttribute(clear, "disabled") === undefined || normalizedText(status) !== "Showing 0 of 0 menu items") return false;
+
+  return ["selCampus", "selMenuDate", "selMeal"].every((name) => {
+    const matches = descendants(document, (element) => element.tagName === "select" && getAttribute(element, "name") === name);
+    return matches.length === 1 && formElements.has(matches[0]) && isCompleteVisibleElement(matches[0])
+      && descendants(matches[0], (option) => option.tagName === "option" && getAttribute(option, "selected") !== undefined).length === 1;
+  });
+}
+
+function isCompleteVisibleElement(element: HtmlElement): boolean {
+  for (let current: HtmlElement | undefined = element; current;) {
+    const classes = (getAttribute(current, "class") ?? "").split(/\s+/);
+    if ((current.tagName !== "input" && !current.sourceCodeLocation?.endTag)
+      || ["template", "noscript", "script"].includes(current.tagName)
+      || getAttribute(current, "hidden") !== undefined || getAttribute(current, "inert") !== undefined
+      || getAttribute(current, "aria-hidden")?.toLowerCase() === "true"
+      || getAttribute(current, "style") !== undefined
+      || ["is-hidden", "hidden", "d-none", "invisible", "visually-hidden", "sr-only"]
+        .some((className) => classes.includes(className))) return false;
+    const parent: HtmlElement["parentNode"] = current.parentNode;
+    current = parent && isElement(parent) ? parent : undefined;
+  }
+  return true;
 }
 
 export function parsePsuMealOptionsHtml(
