@@ -49,11 +49,11 @@ export class BrowserStaticPsuSnapshotStore implements PsuMenuDeliveryStore {
     let catalog = await this.loadCatalog();
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const entry = catalog?.snapshots.find((candidate) => sameQuery(candidate, query));
-      if (entry) {
+      if (catalog && entry) {
         try {
           const catalogUrl = resolveSameOriginMenuUrl(PSU_MENU_DATA_PATH, this.baseUrl());
           const snapshotUrl = resolveSameOriginMenuUrl(entry.snapshotUrl, catalogUrl);
-          const snapshot = await this.fetchSnapshot(snapshotUrl, entry);
+          const snapshot = await this.fetchSnapshot(snapshotUrl, entry, catalog.parserVersion);
           if (this.isRetained(snapshot)) {
             try {
               await this.applicationStore.writeSnapshot(snapshot);
@@ -113,9 +113,9 @@ export class BrowserStaticPsuSnapshotStore implements PsuMenuDeliveryStore {
     }
   }
 
-  private async fetchSnapshot(url: URL, entry: PsuPublicationEntry): Promise<BrowserPsuMenuSnapshot> {
+  private async fetchSnapshot(url: URL, entry: PsuPublicationEntry, parserVersion: PsuPublicationCatalog["parserVersion"]): Promise<BrowserPsuMenuSnapshot> {
     const snapshot = await validatePsuSnapshotForBrowser(await fetchJson(this.fetchImpl, url, MAX_SNAPSHOT_BYTES));
-    assertSnapshotMatchesCatalog(snapshot, entry);
+    assertSnapshotMatchesCatalog(snapshot, entry, parserVersion);
     return snapshot;
   }
 

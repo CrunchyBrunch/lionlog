@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { parsePsuMealOptionsHtml } from "../infrastructure/psu/menu-parser.ts";
@@ -130,6 +130,64 @@ test("trusted release guard requires the exact workflow, repository, ref, event,
     ["GITHUB_RUN_ATTEMPT", "2"],
   ] as const) {
     assert.throws(() => assertTrustedReleaseIngestionEnvironment({ ...authorizedEnvironment, [key]: value }));
+  }
+});
+
+test("a server-empty breakfast and the populated meals export together with zero omissions", async () => {
+  const testDirectory = path.resolve("work/offline-structure-tests");
+  await mkdir(testDirectory, { recursive: true });
+  const root = await mkdtemp(path.join(testDirectory, "lionlog-offline-empty-"));
+  try {
+    const cache = path.join(root, "cache");
+    const reportPath = path.join(root, "report.json");
+    const output = path.join(root, "site");
+    const producer = spawnSync(process.execPath, ["--experimental-strip-types",
+      "--import=" + new URL("./fixtures/psu/producer-verified-empty-fixture.mjs", import.meta.url).href,
+      path.resolve("scripts/prepare-live-field-release.ts"), "--date=2026-12-05", `--cache-dir=${cache}`, `--report=${reportPath}`],
+    { cwd: root, encoding: "utf8", env: { ...process.env, ...authorizedEnvironment, LIONLOG_REFRESH_MODE: "manual" } });
+    assert.equal(producer.status, 0, producer.stderr);
+    const report = validatePsuReleaseReport(JSON.parse(await readFile(reportPath, "utf8")));
+    assert.equal(report.queries.length, 7);
+    assert.equal(report.itemCount, 12);
+    assert.deepEqual(report.omissions, { "invalid-name": 0 });
+    const empty = report.queries.filter(query => query.recognizedEmpty);
+    assert.equal(empty.length, 1);
+    assert.deepEqual([empty[0].hallId, empty[0].mealPeriodId, empty[0].itemCount, empty[0].omissions["invalid-name"]],
+      ["psu:campus:17", "breakfast", 0, 0]);
+    const exported = spawnSync(process.execPath, ["--experimental-strip-types", path.resolve("scripts/export-psu-static.ts"),
+      `--cache-dir=${cache}`, `--output-dir=${output}`, `--release-report=${reportPath}`], { cwd: root, encoding: "utf8" });
+    assert.equal(exported.status, 0, exported.stderr);
+    const catalog = JSON.parse(await readFile(path.join(output, "menu-data/v2/catalog.json"), "utf8"));
+    assert.equal(catalog.parserVersion, "psu-html.v3");
+    assert.equal(catalog.publication.recognizedEmptySnapshotCount, 1);
+    assert.equal(catalog.snapshots.length, 7);
+    assert.deepEqual(catalog.publication.omissions, { "invalid-name": 0 });
+
+    const exportCache = (...args: string[]) => spawnSync(process.execPath,
+      ["--experimental-strip-types", path.resolve("scripts/export-psu-static.ts"),
+        `--cache-dir=${cache}`, `--output-dir=${output}`, ...args], { cwd: root, encoding: "utf8" });
+    const menuDir = path.join(cache, "lionlog.psu-menu.v2");
+    const menuFiles = await readdir(menuDir);
+    for (const [index, file] of menuFiles.entries()) {
+      const snapshotPath = path.join(menuDir, file);
+      const snapshot = JSON.parse(await readFile(snapshotPath, "utf8"));
+      assert.equal(snapshot.parserVersion, "psu-html.v3");
+      await writeFile(snapshotPath, JSON.stringify({ ...snapshot, parserVersion: "psu-html.v2" }));
+      if (index === 0) {
+        const mixed = exportCache();
+        assert.equal(mixed.status, 1);
+        assert.match(mixed.stderr, /one menu parser version/);
+      }
+    }
+    const oldRelease = exportCache(`--release-report=${reportPath}`);
+    assert.equal(oldRelease.status, 1);
+    assert.match(oldRelease.stderr, /current menu parser version/);
+    const historical = exportCache();
+    assert.equal(historical.status, 0, historical.stderr);
+    const oldCatalog = JSON.parse(await readFile(path.join(output, "menu-data/v2/catalog.json"), "utf8"));
+    assert.equal(oldCatalog.parserVersion, "psu-html.v2");
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
 

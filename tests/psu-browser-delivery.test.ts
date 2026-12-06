@@ -73,6 +73,31 @@ test("remote validated data is live and an offline reload uses the saved validat
   assert.deepEqual(cachedMenu.items, liveMenu.items);
 });
 
+test("previously published menus remain readable online and offline after the parser upgrade", async () => {
+  const current = await fixtureSnapshot();
+  assert.equal(current.parserVersion, "psu-html.v3");
+  const previous = { ...current, parserVersion: "psu-html.v2" as const };
+  const catalog = { ...fixtureCatalog(current), parserVersion: previous.parserVersion };
+  const options = {
+    baseUrl: () => "https://example.test/lionlog/",
+    applicationStore: new MemoryBrowserMenuApplicationStore(),
+    now: () => new Date("2026-08-31T16:02:00.000Z"),
+  };
+  const live = new BrowserStaticPsuSnapshotStore({ ...options, fetchImpl: publishedFetch(catalog, previous) });
+  assert.equal((await live.readMenuSelection(query))?.state, "live");
+  const offline = new BrowserStaticPsuSnapshotStore({ ...options, fetchImpl: rejectingFetch });
+  const cached = await offline.readMenuSelection(query);
+  assert.equal(cached?.state, "cached");
+  assert.equal(cached.snapshot.parserVersion, previous.parserVersion);
+
+  for (const version of [current.parserVersion, "unknown-parser"]) {
+    const store = new BrowserStaticPsuSnapshotStore({ ...options,
+      applicationStore: new MemoryBrowserMenuApplicationStore(),
+      fetchImpl: publishedFetch({ ...catalog, parserVersion: version }, previous) });
+    assert.equal(await store.readMenuSelection(query), null);
+  }
+});
+
 test("validated remote data remains usable when browser persistence is unavailable", async () => {
   const snapshot = await fixtureSnapshot();
   const catalog = fixtureCatalog(snapshot);

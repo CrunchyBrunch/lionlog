@@ -75,7 +75,7 @@ export function deriveMenuEvidence(
     const snapshotBytes = fileMap.get(snapshotPath);
     if (!snapshotBytes) throw new Error(`Live candidate is missing snapshot bytes: ${snapshotPath}`);
     const snapshot = validatePsuSnapshot(JSON.parse(snapshotBytes.toString("utf8")));
-    assertSnapshotMatchesCatalog(snapshot, entry);
+    assertSnapshotMatchesCatalog(snapshot, entry, catalog.parserVersion);
     snapshotHalls.add(snapshot.query.hallId);
     snapshotPeriods.add(snapshot.query.mealPeriodId);
     if (snapshot.query.serviceDate !== catalog.publication.serviceDate) {

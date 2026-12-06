@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- SANITIZED DETERMINISTIC TEST FIXTURE: relevant controls and server-rendered results only. -->
+<html lang="en"><head><title>Food Services Menu</title></head>
+<body class="daily-menu-v2-page">
+  <main>
+    <form name="frmMenuFilters" id="frmMenuFilters" action="daily-menu.cfm" method="post">
+      <select name="selMenuDate" id="selMenuDate"><option value="12/5/26" selected>Saturday, December 05</option></select>
+      <select name="selMeal" id="selMeal">
+        <option value="">Choose a meal</option>
+        <option value="Breakfast" selected>Breakfast</option><option value="Lunch">Lunch</option><option value="Dinner">Dinner</option>
+      </select>
+      <select name="selCampus" id="selCampus"><option value="17" selected>UP: North Food District @ Warnock</option></select>
+      <input type="search" id="menuSearchInput">
+      <select id="categoryJumpSelect"><option value="">Choose a category</option></select>
+      <button type="button" id="clearMenuFilters" disabled>Clear filters</button>
+      <div class="daily-results-status" aria-live="polite" aria-atomic="true">
+        <span id="menuItemsStatus">Showing 0 of 0 menu items</span>
+      </div>
+    </form>
+    <div class="daily-menu-results-container">
+      <div class="daily-menu-empty-state alert alert-warning" role="alert" aria-label="No items found">
+        No items found.
+      </div>
+    </div>
+  </main>
+</body></html>

@@ -3,7 +3,7 @@ import {
   getPsuHall,
   getPsuMealPeriod,
   PSU_MENU_URL,
-  PSU_PARSER_VERSION,
+  PSU_SUPPORTED_MENU_PARSERS,
   PSU_SNAPSHOT_VERSION,
   sourceDateFromIso,
 } from "./constants.ts";
@@ -69,7 +69,7 @@ const browserPsuCoverageSchema = z.object({
 
 export const browserPsuSnapshotSchema = z.object({
   schemaVersion: z.literal(PSU_SNAPSHOT_VERSION),
-  parserVersion: z.literal(PSU_PARSER_VERSION),
+  parserVersion: z.enum(PSU_SUPPORTED_MENU_PARSERS),
   snapshotId: z.string().regex(/^psu:snapshot:v2:[a-f0-9]{64}$/),
   query: z.object({
     serviceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
