@@ -27,6 +27,7 @@ For the December 5 transition from the earlier Admin, Live Menus and PR Audit ch
 
 ## Review and publication
 - Work on a task branch, review the diff, and open a draft PR with scope, supported root cause, preserved contracts, verification evidence, and deferred work. Do not force-push, mark ready, merge, or deploy without task authorization.
+- The owner grants standing approval for regular PR merges. Once independent review clears the exact revision, recheck its head, base, tree and required CI. Mark the PR ready, squash-merge through normal protections, then verify the merged tree and post-merge CI. Production rollout requires separate owner approval.
 - Before touching publication machinery, read `docs/github-pages-deployment.md` and `docs/psu-live-menu/production-publication-runbook.md`.
 - Candidate production and deployment remain separate workflows. The reviewed daily route may dispatch the pinned production revision after owner activation under the `COMPLETE_COVERAGE_V1` standing data-publication policy; manual promotion and rollback retain protected approval. Retain immutable artifact IDs/digests, exact-SHA CI/provenance, expiry checks, public verification, checkpoint evidence, and the supported Pages actions. See `docs/daily-publication-activation.md`.
 - Do not dispatch/rerun candidate or deployment workflows, approve environments, alter Pages/DNS/settings, or publish from a branch/PR as part of ordinary implementation work. Ambiguous deployment outcomes require the runbook's evidence-based reconciliation; never infer permission to retry.
