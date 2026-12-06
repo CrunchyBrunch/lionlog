@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { parsePsuMealOptionsHtml } from "../infrastructure/psu/menu-parser.ts";
@@ -158,9 +158,34 @@ test("a server-empty breakfast and the populated meals export together with zero
       `--cache-dir=${cache}`, `--output-dir=${output}`, `--release-report=${reportPath}`], { cwd: root, encoding: "utf8" });
     assert.equal(exported.status, 0, exported.stderr);
     const catalog = JSON.parse(await readFile(path.join(output, "menu-data/v2/catalog.json"), "utf8"));
+    assert.equal(catalog.parserVersion, "psu-html.v3");
     assert.equal(catalog.publication.recognizedEmptySnapshotCount, 1);
     assert.equal(catalog.snapshots.length, 7);
     assert.deepEqual(catalog.publication.omissions, { "invalid-name": 0 });
+
+    const exportCache = (...args: string[]) => spawnSync(process.execPath,
+      ["--experimental-strip-types", path.resolve("scripts/export-psu-static.ts"),
+        `--cache-dir=${cache}`, `--output-dir=${output}`, ...args], { cwd: root, encoding: "utf8" });
+    const menuDir = path.join(cache, "lionlog.psu-menu.v2");
+    const menuFiles = await readdir(menuDir);
+    for (const [index, file] of menuFiles.entries()) {
+      const snapshotPath = path.join(menuDir, file);
+      const snapshot = JSON.parse(await readFile(snapshotPath, "utf8"));
+      assert.equal(snapshot.parserVersion, "psu-html.v3");
+      await writeFile(snapshotPath, JSON.stringify({ ...snapshot, parserVersion: "psu-html.v2" }));
+      if (index === 0) {
+        const mixed = exportCache();
+        assert.equal(mixed.status, 1);
+        assert.match(mixed.stderr, /one menu parser version/);
+      }
+    }
+    const oldRelease = exportCache(`--release-report=${reportPath}`);
+    assert.equal(oldRelease.status, 1);
+    assert.match(oldRelease.stderr, /current menu parser version/);
+    const historical = exportCache();
+    assert.equal(historical.status, 0, historical.stderr);
+    const oldCatalog = JSON.parse(await readFile(path.join(output, "menu-data/v2/catalog.json"), "utf8"));
+    assert.equal(oldCatalog.parserVersion, "psu-html.v2");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

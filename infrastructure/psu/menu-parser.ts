@@ -1,4 +1,5 @@
 import type { DietaryTrait } from "../../domain/nutrition.ts";
+import { PSU_MENU_URL, PSU_NUTRITION_PATH, PSU_SOURCE_ORIGIN } from "./constants.ts";
 import { PsuStructuralError } from "./errors.ts";
 import { validateSourceName, type InvalidSourceNameReason } from "./source-name.ts";
 import {
@@ -87,9 +88,13 @@ export function parsePsuMenuHtml(html: string, expected: PsuMenuParseContext): P
     && element.parentNode !== null && isElement(element.parentNode)
     && hasClass(element.parentNode, "daily-menu-results-container") && isCompleteVisibleElement(element));
 
+  const baseElement = serverEmptyAlert && firstDescendant(document, (element) =>
+    element.tagName === "base" && getAttribute(element, "href") !== undefined);
+  const baseHref = baseElement && getAttribute(baseElement, "href");
+  const linkBase = baseHref ? URL.parse(baseHref, PSU_MENU_URL)?.href : undefined;
   if ((legacyEmpty || serverEmptyAlert) && descendants(document, (element) =>
     hasClass(element, "daily-menu-item") || hasClass(element, "daily-menu-item__link")
-      || (serverEmptyAlert !== undefined && isNutritionLink(element))
+      || (serverEmptyAlert !== undefined && linksToNutritionRoute(element, linkBase ?? PSU_MENU_URL))
   ).length > 0) {
     throw new PsuStructuralError("PSU menu response claimed an empty state while containing source items.");
   }
@@ -112,12 +117,27 @@ function isNutritionLink(element: HtmlElement): boolean {
   return element.tagName === "a" && nutritionLinkPattern.test(getAttribute(element, "href") ?? "");
 }
 
+// Contradictory evidence need not satisfy the stricter handle grammar used to ingest an item.
+function linksToNutritionRoute(element: HtmlElement, base: string): boolean {
+  if (element.tagName !== "a") return false;
+  const href = getAttribute(element, "href");
+  if (href === undefined) return false;
+  if (nutritionLinkPattern.test(href)) return true;
+  const url = URL.parse(href, base);
+  if (url?.origin !== PSU_SOURCE_ORIGIN) return false;
+  try {
+    return decodeURIComponent(url.pathname).toLowerCase() === PSU_NUTRITION_PATH;
+  } catch {
+    return false;
+  }
+}
+
 // This is the server's zero-result alert. The separate counter can also describe filtering.
 function isUnfilteredServerEmpty(document: ReturnType<typeof parseHtml>, alert: HtmlElement): boolean {
   const containers = descendants(document, (element) => hasClass(element, "daily-menu-results-container"));
   const container = containers[0];
   if (containers.length !== 1 || container.tagName !== "div" || alert.parentNode !== container
-    || alert.childNodes.some(isElement)
+    || alert.childNodes.length !== 1 || alert.childNodes[0].nodeName !== "#text"
     || container.childNodes.some((node) => node !== alert && node.nodeName !== "#comment"
       && (node.nodeName !== "#text" || normalizedText(node) !== ""))) return false;
 
@@ -128,29 +148,49 @@ function isUnfilteredServerEmpty(document: ReturnType<typeof parseHtml>, alert: 
   const form = uniqueId("frmMenuFilters");
   if (form?.tagName !== "form" || form.parentNode !== container.parentNode || !isCompleteVisibleElement(form)) return false;
   const formElements = new Set(descendants(form, () => true));
+  const belongsToForm = (element: HtmlElement) => {
+    const owner = getAttribute(element, "form");
+    return owner === undefined ? formElements.has(element) : owner === "frmMenuFilters";
+  };
   const search = uniqueId("menuSearchInput");
   const category = uniqueId("categoryJumpSelect");
   const clear = uniqueId("clearMenuFilters");
   const status = uniqueId("menuItemsStatus");
   if (search?.tagName !== "input" || category?.tagName !== "select" || clear?.tagName !== "button" || status?.tagName !== "span"
     || ![search, category, clear, status].every((element) => formElements.has(element) && isCompleteVisibleElement(element))) return false;
+  if (![search, category, clear].every(belongsToForm) || status.childNodes.length !== 1 || status.childNodes[0].nodeName !== "#text") return false;
   const options = descendants(category, (element) => element.tagName === "option");
   if (getAttribute(search, "type") !== "search" || normalizeText(getAttribute(search, "value") ?? "") !== ""
     || options.length !== 1 || getAttribute(options[0], "value") !== ""
     || getAttribute(clear, "disabled") === undefined || normalizedText(status) !== "Showing 0 of 0 menu items") return false;
 
   return ["selCampus", "selMenuDate", "selMeal"].every((name) => {
-    const matches = descendants(document, (element) => element.tagName === "select" && getAttribute(element, "name") === name);
-    return matches.length === 1 && formElements.has(matches[0]) && isCompleteVisibleElement(matches[0])
-      && descendants(matches[0], (option) => option.tagName === "option" && getAttribute(option, "selected") !== undefined).length === 1;
+    // Keep the unique source select and reject any other control that could send this field.
+    const matches = descendants(document, (element) => getAttribute(element, "name")?.toLowerCase() === name.toLowerCase()
+      && (element.tagName === "select" || belongsToForm(element)));
+    const select = matches[0];
+    if (matches.length !== 1 || select.tagName !== "select" || !belongsToForm(select) || !isCompleteVisibleElement(select)) return false;
+    const selected = descendants(select, (option) => option.tagName === "option" && getAttribute(option, "selected") !== undefined);
+    return selected.length === 1 && !hasDisabledContext(selected[0]);
   });
+}
+
+function hasDisabledContext(option: HtmlElement): boolean {
+  for (let current: HtmlElement | undefined = option; current;) {
+    if (["option", "optgroup", "select", "fieldset"].includes(current.tagName) && getAttribute(current, "disabled") !== undefined) return true;
+    const parent: HtmlElement["parentNode"] = current.parentNode;
+    current = parent && isElement(parent) ? parent : undefined;
+  }
+  return false;
 }
 
 function isCompleteVisibleElement(element: HtmlElement): boolean {
   for (let current: HtmlElement | undefined = element; current;) {
     const classes = (getAttribute(current, "class") ?? "").split(/\s+/);
     if ((current.tagName !== "input" && !current.sourceCodeLocation?.endTag)
-      || ["template", "noscript", "script"].includes(current.tagName)
+      || ["template", "noscript", "script", "datalist", "head"].includes(current.tagName)
+      || (["dialog", "details"].includes(current.tagName) && getAttribute(current, "open") === undefined)
+      || getAttribute(current, "popover") !== undefined
       || getAttribute(current, "hidden") !== undefined || getAttribute(current, "inert") !== undefined
       || getAttribute(current, "aria-hidden")?.toLowerCase() === "true"
       || getAttribute(current, "style") !== undefined

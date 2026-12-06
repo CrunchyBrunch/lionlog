@@ -3,7 +3,7 @@ import {
   getPsuHall,
   getPsuMealPeriod,
   PSU_LEGACY_INVALID_NAME_OMISSION_LIMIT,
-  PSU_PARSER_VERSION,
+  PSU_SUPPORTED_MENU_PARSERS,
   PSU_RELEASE_MAXIMUM_QUERIES,
   PSU_SNAPSHOT_VERSION,
 } from "./constants.ts";
@@ -19,7 +19,7 @@ const coverageStatusSchema = z.enum(["complete", "partial"]);
 export const psuPublicationCatalogSchema = z.object({
   catalogVersion: z.literal(PSU_CATALOG_VERSION),
   snapshotSchemaVersion: z.literal(PSU_SNAPSHOT_VERSION),
-  parserVersion: z.literal(PSU_PARSER_VERSION),
+  parserVersion: z.enum(PSU_SUPPORTED_MENU_PARSERS),
   generatedAt: z.string().datetime({ offset: true }),
   publication: z.object({
     mode: z.enum(["manual-export", "field-release"]),
@@ -171,9 +171,11 @@ export function validatePsuPublicationCatalog(value: unknown): PsuPublicationCat
 export function assertSnapshotMatchesCatalog(
   snapshot: BrowserPsuMenuSnapshot,
   entry: PsuPublicationEntry,
+  parserVersion: PsuPublicationCatalog["parserVersion"],
 ): void {
   if (
-    snapshot.snapshotId !== entry.snapshotId
+    snapshot.parserVersion !== parserVersion
+    || snapshot.snapshotId !== entry.snapshotId
     || snapshot.query.serviceDate !== entry.serviceDate
     || snapshot.query.hallId !== entry.hallId
     || snapshot.query.mealPeriodId !== entry.mealPeriodId

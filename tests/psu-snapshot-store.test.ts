@@ -122,6 +122,7 @@ test("release cache validation rejects poisoned and wrong-version entries", asyn
     const nutritionRoot = path.join(root, "lionlog.psu-nutrition.v2");
     const entryPath = path.join(nutritionRoot, "900000001.json");
     const entry = JSON.parse(await readFile(entryPath, "utf8"));
+    assert.equal(entry.parserVersion, "psu-html.v2");
     entry.parserVersion = "psu-html.poisoned";
     await writeFile(entryPath, JSON.stringify(entry), "utf8");
     await assert.rejects(validatePsuReleaseCacheDirectory(nutritionRoot), /Invalid PSU nutrition cache entry/);

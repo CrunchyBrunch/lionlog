@@ -16,6 +16,7 @@ import {
   type PublicationReleaseManifest,
 } from "../infrastructure/publication/release-contract.ts";
 import { deriveMenuEvidence } from "../infrastructure/publication/menu-evidence.ts";
+import { PSU_PARSER_VERSION } from "../infrastructure/psu/constants.ts";
 import { validatePagesArtifact } from "./prepare-pages-artifact.ts";
 import { createPublicationTar, readPublicationFiles } from "./publication-tar.ts";
 
@@ -72,6 +73,7 @@ export async function createPublicationBundle(options: BundleOptions): Promise<P
     });
     catalogSha256 = evidence.catalogSha256;
     menu = evidence.menu;
+    if (menu.parserVersion !== PSU_PARSER_VERSION) throw new Error("New live candidates require the current menu parser version.");
     if (!options.recoveryManifest || !Number.isSafeInteger(options.recoveryArtifactId) || !/^sha256:[a-f0-9]{64}$/.test(options.recoveryArtifactDigest ?? "")) {
       throw new Error("Live candidate lacks an exact retained recovery artifact relationship.");
     }

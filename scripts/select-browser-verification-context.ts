@@ -24,12 +24,13 @@ export async function selectBrowserVerificationContext(bundleDirectory: string):
   if (!catalogBytes) throw new Error("Browser verification catalog is missing.");
   if (sha256(catalogBytes) !== manifest.menu.catalogSha256) throw new Error("Browser verification catalog digest is invalid.");
   const catalog = validatePsuPublicationCatalog(JSON.parse(catalogBytes.toString("utf8")));
+  if (catalog.parserVersion !== manifest.menu.parserVersion) throw new Error("Catalog parser version differs from release manifest.");
   for (const catalogEntry of catalog.snapshots) {
     const snapshotPath = `menu-data/v2/${catalogEntry.snapshotUrl.slice(2)}`;
     const snapshotBytes = byPath.get(snapshotPath);
     if (!snapshotBytes) throw new Error(`Browser verification snapshot is missing: ${snapshotPath}`);
     const snapshot = validatePsuSnapshot(JSON.parse(snapshotBytes.toString("utf8")));
-    assertSnapshotMatchesCatalog(snapshot, catalogEntry);
+    assertSnapshotMatchesCatalog(snapshot, catalogEntry, catalog.parserVersion);
     const items = snapshot.stations.flatMap((station) => station.items);
     if (items.length > 0) {
       return {

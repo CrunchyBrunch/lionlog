@@ -114,6 +114,60 @@ test("zero-results wording cannot substitute for an unfiltered, complete respons
   }
 });
 
+test("server empty evidence requires rendered alert and counter text", async () => {
+  const html = await fixture("menu-server-empty.sanitized.html");
+  const expected = { sourceCampusId: "17", sourceDate: "12/5/26", sourceMeal: "Breakfast" };
+  for (const tag of ["dialog", "details"]) {
+    const wrapped = html.replace("<main>", `<${tag}><main>`).replace("</main>", `</main></${tag}>`);
+    assert.throws(() => parsePsuMenuHtml(wrapped, expected), PsuMenuStructureError, tag);
+    assert.equal(parsePsuMenuHtml(wrapped.replace(`<${tag}>`, `<${tag} open>`), expected).empty, true);
+  }
+  const counter = html.replace("0 of 0", '<span hidden>0 of 0</span>');
+  assert.throws(() => parsePsuMenuHtml(counter, expected), PsuMenuStructureError);
+  assert.throws(() => parsePsuMenuHtml(html.replace("Showing 0", "Showing<!-- -->0"), expected), PsuMenuStructureError);
+});
+
+test("server empty evidence requires one effective form value for each context field", async () => {
+  const html = await fixture("menu-server-empty.sanitized.html");
+  const expected = { sourceCampusId: "17", sourceDate: "12/5/26", sourceMeal: "Breakfast" };
+  const foreignForm = html.replace("</main>", '<form id="otherForm"></form></main>');
+  const namedControl = '<input type="hidden" name="selMeal" value="Lunch">';
+  const invalid = [
+    foreignForm.replace('name="selMeal"', 'form="otherForm" name="selMeal"'),
+    html.replace("</form>", `${namedControl}</form>`),
+    html.replace("</form>", '</form><input form="frmMenuFilters" name="selMeal" value="Lunch">'),
+    html.replace('name="selMenuDate"', 'disabled name="selMenuDate"'),
+    html.replace('<select name="selMeal"', '<fieldset disabled><select name="selMeal"')
+      .replace('<select name="selCampus"', '</fieldset><select name="selCampus"'),
+    html.replace('value="17" selected', 'value="17" selected disabled'),
+    html.replace('<option value="Breakfast" selected>Breakfast</option>', '<optgroup disabled><option value="Breakfast" selected>Breakfast</option></optgroup>'),
+    foreignForm.replace('id="menuSearchInput"', 'form="otherForm" id="menuSearchInput"'),
+  ];
+  for (const source of invalid) assert.throws(() => parsePsuMenuHtml(source, expected), PsuMenuStructureError);
+  assert.equal(parsePsuMenuHtml(foreignForm.replace('id="otherForm">', `id="otherForm">${namedControl}`), expected).empty, true);
+  assert.equal(parsePsuMenuHtml(html.replace('name="selMeal"', 'form="frmMenuFilters" name="selMeal"'), expected).empty, true);
+});
+
+test("links to the PSU nutrition route contradict server empty evidence across URL spellings", async () => {
+  const html = await fixture("menu-server-empty.sanitized.html");
+  const expected = { sourceCampusId: "17", sourceDate: "12/5/26", sourceMeal: "Breakfast" };
+  const route = "/menus/user-pages/nutrition-label.cfm";
+  const withLink = (href: string) => html.replace("</main>", `<a href="${href}">Item details</a></main>`);
+  for (const href of [`${route}?mid=123`, `https://www.absecom.psu.edu${route}?mid=123#detail`,
+    `//www.absecom.psu.edu${route}?view=short&amp;mid=123`, "../user-pages/nutrition-label.cfm?mid=123",
+    "nutrition-label.cfm?mid=123&amp;view=short", "nutrition%2Dlabel.cfm?mid=123"]) {
+    assert.throws(() => parsePsuMenuHtml(withLink(href), expected), /empty state while containing source items/, href);
+  }
+  assert.equal(parsePsuMenuHtml(withLink(`https://example.org${route}?mid=123`), expected).empty, true);
+  const basedLink = withLink("user-pages/nutrition-label.cfm?mid=123").replace("<head>", '<head><base href="/menus/">');
+  assert.throws(() => parsePsuMenuHtml(basedLink, expected), /empty state while containing source items/);
+
+  const populated = await fixture("menu-east-lunch.sanitized.html");
+  assert.throws(() => parsePsuMenuHtml(populated.replace('href="nutrition-label.cfm', `href="${route}`), {
+    sourceCampusId: "11", sourceDate: "8/31/26", sourceMeal: "Lunch",
+  }), /unexpected nutrition URL/);
+});
+
 test("menu fixture changes fail closed at category, item, link, and dietary boundaries", async () => {
   const html = await fixture("menu-east-lunch.sanitized.html");
   const expected = {

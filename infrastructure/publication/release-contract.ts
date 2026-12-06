@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PSU_RELEASE_MAXIMUM_QUERIES } from "../psu/constants.ts";
+import { PSU_RELEASE_MAXIMUM_QUERIES, PSU_SUPPORTED_MENU_PARSERS } from "../psu/constants.ts";
 
 export const PUBLICATION_MANIFEST_VERSION = "lionlog.pages-release.v2";
 export const PUBLICATION_RECEIPT_VERSION = "lionlog.pages-candidate-receipt.v2";
@@ -41,7 +41,7 @@ const menuMetadataSchema = z.object({
   catalogSha256: sha256Schema,
   catalogVersion: z.literal("lionlog.psu-catalog.v3"),
   snapshotSchemaVersion: z.literal("lionlog.psu-menu.v2"),
-  parserVersion: z.literal("psu-html.v2"),
+  parserVersion: z.enum(PSU_SUPPORTED_MENU_PARSERS),
   generatedAt: z.string().datetime({ offset: true }),
   retrievalStartedAt: z.string().datetime({ offset: true }),
   retrievalCompletedAt: z.string().datetime({ offset: true }),

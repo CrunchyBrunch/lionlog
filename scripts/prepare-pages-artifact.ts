@@ -304,7 +304,7 @@ async function validateMenuDataPublication(root: string, tree: PublicationTree):
     expectedFiles.add(relative);
     if (!menuFiles.includes(relative)) throw new Error(`Catalog-referenced snapshot is missing: ${relative}`);
     const snapshot = validatePsuSnapshot(JSON.parse(await readFile(path.join(root, ...relative.split("/")), "utf8")));
-    assertSnapshotMatchesCatalog(snapshot, entry);
+    assertSnapshotMatchesCatalog(snapshot, entry, catalog.parserVersion);
     const snapshotItems = snapshot.stations.reduce((total, station) => total + station.items.length, 0);
     itemCount += snapshotItems;
     if (snapshotItems === 0) emptyCount += 1;

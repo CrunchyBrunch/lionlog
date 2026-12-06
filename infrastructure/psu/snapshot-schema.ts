@@ -7,7 +7,9 @@ import {
   nutritionUrlForHandle,
   PSU_MENU_URL,
   PSU_NUTRITION_CACHE_VERSION,
+  PSU_NUTRITION_PARSER_VERSION,
   PSU_PARSER_VERSION,
+  PSU_SUPPORTED_MENU_PARSERS,
   PSU_SNAPSHOT_VERSION,
   sourceDateFromIso,
 } from "./constants.ts";
@@ -117,7 +119,7 @@ export const psuCoverageSchema = z.object({
 
 export const psuSnapshotSchema = z.object({
   schemaVersion: z.literal(PSU_SNAPSHOT_VERSION),
-  parserVersion: z.literal(PSU_PARSER_VERSION),
+  parserVersion: z.enum(PSU_SUPPORTED_MENU_PARSERS),
   snapshotId: z.string().regex(/^psu:snapshot:v2:[a-f0-9]{64}$/),
   query: z.object({
     serviceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -219,7 +221,7 @@ export const psuSnapshotSchema = z.object({
 
 export const psuNutritionCacheSchema = z.object({
   schemaVersion: z.literal(PSU_NUTRITION_CACHE_VERSION),
-  parserVersion: z.literal(PSU_PARSER_VERSION),
+  parserVersion: z.literal(PSU_NUTRITION_PARSER_VERSION),
   sourceHandle: z.string().regex(/^\d+$/),
   sourceUrl: z.string().url().refine(isAllowedNutritionUrl, "Unexpected PSU nutrition URL"),
   retrievedAt: z.string().datetime({ offset: true }),
@@ -391,7 +393,7 @@ export function toNutritionCacheEntry(
 ): PsuNutritionCacheEntry {
   return validatePsuNutritionCacheEntry({
     schemaVersion: PSU_NUTRITION_CACHE_VERSION,
-    parserVersion: PSU_PARSER_VERSION,
+    parserVersion: PSU_NUTRITION_PARSER_VERSION,
     sourceHandle,
     sourceUrl: nutritionUrlForHandle(sourceHandle),
     retrievedAt: retrievedAt.toISOString(),

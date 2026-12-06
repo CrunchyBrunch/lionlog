@@ -32,6 +32,11 @@ const store = new FilePsuSnapshotStore(cacheDirectory);
 const snapshots = (await store.listMenus()).map(validatePsuSnapshot)
   .sort((left, right) => menuKey(left.query).localeCompare(menuKey(right.query)));
 if (snapshots.length === 0) throw new Error(`No validated PSU menu snapshots found in ${cacheDirectory}.`);
+const parserVersion = snapshots[0].parserVersion;
+if (snapshots.some((snapshot) => snapshot.parserVersion !== parserVersion)) {
+  throw new Error("Export requires snapshots from one menu parser version. Use a separate cache for each version.");
+}
+if (releaseReport && parserVersion !== PSU_PARSER_VERSION) throw new Error("Field release requires the current menu parser version.");
 if (releaseReport) assertExactReleaseSet(snapshots, releaseReport);
 
 const publicationDirectory = path.join(outputDirectory, "menu-data", "v2");
@@ -55,7 +60,7 @@ try {
   const catalog: PsuPublicationCatalog = validatePsuPublicationCatalog({
     catalogVersion: PSU_CATALOG_VERSION,
     snapshotSchemaVersion: PSU_SNAPSHOT_VERSION,
-    parserVersion: PSU_PARSER_VERSION,
+    parserVersion,
     generatedAt: generatedAt.toISOString(),
     publication: releaseReport ? {
       mode: "field-release",
