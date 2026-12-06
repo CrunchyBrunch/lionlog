@@ -123,6 +123,15 @@ test("server empty evidence requires rendered alert and counter text", async () 
     assert.equal(parsePsuMenuHtml(wrapped.replace(`<${tag}>`, `<${tag} open>`), expected).empty, true);
   }
   const counter = html.replace("0 of 0", '<span hidden>0 of 0</span>');
+  const placeholder = "daily-menu-empty-message";
+  for (const source of [
+    html.replace('class="daily-menu-empty-state ', `class="${placeholder} daily-menu-empty-state `),
+    html.replace("<main>", `<main class="${placeholder}">`),
+    html.replace('id="menuItemsStatus"', `class="${placeholder}" id="menuItemsStatus"`),
+    html.replace("<main>", '<main id="dailyMenuEmptyMessage">'),
+  ]) {
+    assert.throws(() => parsePsuMenuHtml(source, expected), PsuMenuStructureError);
+  }
   assert.throws(() => parsePsuMenuHtml(counter, expected), PsuMenuStructureError);
   assert.throws(() => parsePsuMenuHtml(html.replace("Showing 0", "Showing<!-- -->0"), expected), PsuMenuStructureError);
 });

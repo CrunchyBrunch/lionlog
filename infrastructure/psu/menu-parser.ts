@@ -84,7 +84,7 @@ export function parsePsuMenuHtml(html: string, expected: PsuMenuParseContext): P
   const serverEmptyAlert = firstDescendant(document, (element) =>
     element.tagName === "div" && hasClass(element, "daily-menu-empty-state")
     && getAttribute(element, "role") === "alert" && getAttribute(element, "aria-label") === "No items found"
-    && getAttribute(element, "id") !== "dailyMenuEmptyMessage" && normalizedText(element) === "No items found."
+    && normalizedText(element) === "No items found."
     && element.parentNode !== null && isElement(element.parentNode)
     && hasClass(element.parentNode, "daily-menu-results-container") && isCompleteVisibleElement(element));
 
@@ -194,6 +194,8 @@ function isCompleteVisibleElement(element: HtmlElement): boolean {
       || getAttribute(current, "hidden") !== undefined || getAttribute(current, "inert") !== undefined
       || getAttribute(current, "aria-hidden")?.toLowerCase() === "true"
       || getAttribute(current, "style") !== undefined
+      // PSU toggles this separate client-side placeholder when a user filters the menu.
+      || getAttribute(current, "id") === "dailyMenuEmptyMessage" || classes.includes("daily-menu-empty-message")
       || ["is-hidden", "hidden", "d-none", "invisible", "visually-hidden", "sr-only"]
         .some((className) => classes.includes(className))) return false;
     const parent: HtmlElement["parentNode"] = current.parentNode;
