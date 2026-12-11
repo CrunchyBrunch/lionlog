@@ -173,10 +173,34 @@ test("React-controlled historical date and target-wide offline reload use only v
           assert.equal(await evaluatePage(`document.querySelectorAll("select")[1].value`), "lunch");
           await advance("2026-09-16T12:00:00.000Z");
           await waitForState((state) => state.selectedDate === "2026-09-16");
+          await evaluatePage(`document.querySelector(".data-mode summary").click()`);
           await evaluatePage(`([...document.querySelectorAll("button")]
             .find((button) => button.textContent === "Sample demo")).click()`);
           await waitForState((state) => (state as { samplePressed?: boolean; itemNames?: unknown[] }).samplePressed === true
             && (state as { itemNames?: unknown[] }).itemNames!.length > 0);
+          await evaluatePage(`document.querySelector(".venue-picker summary").click()`);
+          assert.equal(await evaluatePage(`(() => {
+            const shell = document.querySelector(".site-shell");
+            const date = shell.querySelector('input[type="date"]');
+            const name = shell.querySelector(".food-copy h3");
+            const original = name.textContent;
+            try {
+              shell.style.width = "320px";
+              document.documentElement.style.fontSize = "200%";
+              name.textContent = "Roasted chicken with vegetables and a long unbrokenwordfortesting";
+              const field = date.getBoundingClientRect();
+              const grid = shell.querySelector(".field-grid").getBoundingClientRect();
+              return field.left >= grid.left && field.right <= grid.right
+                && name.scrollWidth <= name.clientWidth && name.scrollHeight <= name.clientHeight
+                && name.clientHeight > parseFloat(getComputedStyle(name).lineHeight)
+                && [...shell.querySelectorAll(".venue-picker summary, .venue-option")].every(node =>
+                  node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight);
+            } finally {
+              name.textContent = original;
+              shell.style.removeProperty("width");
+              document.documentElement.style.removeProperty("font-size");
+            }
+          })()`), true, "date, full food names and open station controls fit at 320px with enlarged text");
           await evaluatePage(`document.querySelector(".venue-option input").click()`);
           assert.equal(await evaluatePage(`document.querySelectorAll(".venue-option input:checked").length`), 1);
           await advance("2026-09-17T05:01:00.000Z");
@@ -221,6 +245,10 @@ test("React-controlled historical date and target-wide offline reload use only v
             snapshot.stations.map((station) => station.displayName));
           await evaluatePage(`document.querySelector(".venue-option input").click()`);
           await waitForState((state) => (state as { itemNames?: unknown[] }).itemNames?.length === snapshot.stations[0].items.length);
+          assert.equal(await evaluatePage(`document.querySelector(".venue-picker summary span").textContent`), "1 of 2 selected");
+          assert.equal(await evaluatePage(`document.querySelector(".choice-card").classList.contains("selected")`), false);
+          assert.deepEqual(await evaluatePage(`[...document.querySelectorAll(".venue-option small")].map(node => node.textContent)`),
+            ["1 food", "1 food"], "counts include stations outside the filter");
           await evaluatePage(`(() => { const select = document.querySelectorAll("select")[1];
             const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
             setter.call(select, "dinner"); select.dispatchEvent(new Event("change", { bubbles: true })); })()`);
@@ -228,7 +256,10 @@ test("React-controlled historical date and target-wide offline reload use only v
           await waitForState((state) => state.selectedDate === "2026-09-01"
             && (state as { itemNames?: string[] }).itemNames?.includes("Fixture Dinner Chicken") === true);
           assert.deepEqual(await evaluatePage(`([...document.querySelectorAll(".venue-option span")].map((node) => node.textContent))`),
-            dinnerSnapshot.stations.map((station) => station.displayName));
+            ["GRILLERS", "VEGETABLES/STARCHES"]);
+          assert.equal(dinnerSnapshot.stations[0].displayName, "GRILLERS (0)");
+          assert.equal(await evaluatePage(`document.querySelector(".venue-option small").textContent`), "1 food");
+          assert.equal(await evaluatePage(`document.querySelector(".food-row .food-copy p").textContent.includes("(0)")`), false);
           assert.equal(await evaluatePage(`document.querySelectorAll(".venue-option input:checked").length`), 0,
             "meal/date change clears the old station filter");
           assert.equal(await evaluatePage(`document.querySelector(".food-row .food-copy p").textContent.includes("GRILLERS")`), true);
@@ -376,7 +407,7 @@ async function historicalSnapshot() {
 async function historicalDinnerSnapshot() {
   const html = (await readFile(path.join(fixtureRoot, "menu-east-lunch.sanitized.html"), "utf8"))
     .replaceAll("8/31/26", "9/1/26").replaceAll("Lunch", "Dinner")
-    .replace("PURE", "GRILLERS").replace("Fixture Lemon Chicken", "Fixture Dinner Chicken");
+    .replace("PURE", "GRILLERS (0)").replace("Fixture Lemon Chicken", "Fixture Dinner Chicken");
   const menu = parsePsuMenuHtml(html, { sourceCampusId: "11", sourceDate: "9/1/26", sourceMeal: "Dinner" });
   const nutrition = new Map();
   for (const handle of ["900000001", "900000002"]) {

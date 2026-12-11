@@ -55,16 +55,21 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
     () => new Map(halls.map((hall) => [hall.id, hall])),
     [halls],
   );
-  const venueById = useMemo(
-    () => new Map(venues.map((venue) => [venue.id, venue])),
-    [venues],
-  );
+  const stationCounts = new Map<string, number>();
+  for (const item of displayMenu.items) {
+    stationCounts.set(item.venueId, (stationCounts.get(item.venueId) ?? 0) + 1);
+  }
+  // Published PSU headings can end in " (0)" even when foods are listed.
+  // Count the full selected snapshot before applying the user's station filter.
+  const stationNames = new Map(venues.map((venue) => [
+    venue.id,
+    dataMode === "live" && stationCounts.has(venue.id)
+      ? venue.displayName.replace(/\s+\(0\)$/, "")
+      : venue.displayName,
+  ]));
   const periodName = periods.find((period) => period.id === periodId)?.displayName ?? "Meal";
   const hallTimeZone = hallById.get(hallId)?.timeZone ?? "America/New_York";
   const isSample = dataMode === "sample";
-  const sourceStateLabel = !contextReady ? "Loading" : displayMenu.source.mode === "sample"
-    ? "Sample"
-    : displayMenu.source.mode.charAt(0).toUpperCase() + displayMenu.source.mode.slice(1);
 
   useEffect(() => {
     const next = activeServiceDate(serviceDate, dateExplicitRef.current, hallTimeZone);
@@ -206,42 +211,22 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
 
   return (
     <main className="site-shell">
-      <header className="topbar">
+      <header className="topbar" id="top">
         <a className="brand" href="#top" aria-label="LionLog home">
           <span className="brand-mark" aria-hidden="true">LL</span>
-          <span>LionLog</span>
+          LionLog
         </a>
-        <span className="step-label">Meal builder</span>
+        <details className="data-mode">
+          <summary>Menu source</summary>
+          <p>Browse published Penn State menus or try sample foods. LionLog never switches to the demo automatically.</p>
+          <div className="mode-options">
+            <button type="button" aria-pressed={dataMode === "live"} onClick={() => void chooseDataMode("live")}>PSU snapshots</button>
+            <button type="button" aria-pressed={dataMode === "sample"} onClick={() => void chooseDataMode("sample")}>Sample demo</button>
+          </div>
+        </details>
       </header>
 
-      <section className="hero" id="top">
-        <p className="eyebrow">{isSample ? "Sample dining data" : "Penn State public menu data"}</p>
-        <h1>A practical plate, built around your target.</h1>
-        <p className="hero-copy">
-          Pick where you’re eating. LionLog shows what’s available before building your meal.
-        </p>
-      </section>
-
-      <section className="data-mode" aria-label="Menu data mode">
-        <div>
-          <strong>Menu source</strong>
-          <span>Live delivery never falls back to sample foods.</span>
-        </div>
-        <div className="mode-options">
-          <button type="button" aria-pressed={dataMode === "live"} onClick={() => void chooseDataMode("live")}>PSU snapshots</button>
-          <button type="button" aria-pressed={dataMode === "sample"} onClick={() => void chooseDataMode("sample")}>Sample demo</button>
-        </div>
-      </section>
-
-      <section className="builder-card" aria-labelledby="context-heading">
-        <div className="section-heading">
-          <div>
-            <p className="section-kicker">Step 1</p>
-            <h2 id="context-heading">Choose your dining context</h2>
-          </div>
-          <span className="date-chip">{sourceStateLabel}</span>
-        </div>
-
+      <section className="builder-card" aria-label="Dining options">
         <div className="field-grid">
           <label>
             <span>Dining hall</span>
@@ -279,50 +264,61 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
           </label>
         </div>
 
-        <fieldset className="venue-picker">
-          <legend>Venues</legend>
-          <label className={`choice-card ${effectiveVenueIds.length === 0 ? "selected" : ""}`}>
-            <input
-              type="checkbox"
-              disabled={contextLoading}
-              checked={effectiveVenueIds.length === 0}
-              onChange={() => {
-                setSelectedVenueIds([]);
-              }}
-            />
-            <span>
-              <strong>Whole dining hall</strong>
-              <small>Browse every station/category</small>
-            </span>
-            {effectiveVenueIds.length === 0 && <span className="check" aria-hidden="true">✓</span>}
-          </label>
-          <div className="venue-options">
-            {venues.map((venue) => {
-              const selected = effectiveVenueIds.includes(venue.id);
-              return (
-                <label className={`venue-option ${selected ? "selected" : ""}`} key={venue.id}>
-                  <input
-                    type="checkbox"
-                    disabled={contextLoading}
-                    checked={selected}
-                    onChange={() => toggleVenue(venue.id)}
-                  />
-                  <span>{venue.displayName}</span>
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
+        <details className="venue-picker" hidden={venues.length === 0}>
+          <summary>Stations <span>{effectiveVenueIds.length === 0
+            ? "All stations"
+            : `${effectiveVenueIds.length} of ${venues.length} selected`}</span></summary>
+          <fieldset>
+            <legend className="sr-only">Filter by station</legend>
+            <label className={`choice-card ${effectiveVenueIds.length === 0 ? "selected" : ""}`}>
+              <input
+                type="checkbox"
+                disabled={contextLoading}
+                checked={effectiveVenueIds.length === 0}
+                onChange={() => setSelectedVenueIds([])}
+              />
+              Whole dining hall
+            </label>
+            <div className="venue-options">
+              {venues.map((venue) => {
+                const selected = effectiveVenueIds.includes(venue.id);
+                const count = stationCounts.get(venue.id) ?? 0;
+                return (
+                  <label className={`venue-option ${selected ? "selected" : ""}`} key={venue.id}>
+                    <input
+                      type="checkbox"
+                      disabled={contextLoading}
+                      checked={selected}
+                      onChange={() => toggleVenue(venue.id)}
+                    />
+                    <span>{stationNames.get(venue.id)}</span>
+                    <small>{count} {count === 1 ? "food" : "foods"}</small>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+        </details>
       </section>
 
       <section className="menu-section" aria-labelledby="menu-heading" aria-busy={isLoading}>
         <div className="section-heading menu-heading-row">
           <div>
-            <p className="section-kicker">{isSample ? "Available in this sample" : `Source state: ${displayMenu.source.mode}`}</p>
-            <h2 id="menu-heading">{periodName} menu</h2>
+            <p className="section-kicker">{!contextReady ? "Loading" : isSample ? "Sample demo" : `Source state: ${displayMenu.source.mode}`}</p>
+            <h1 id="menu-heading">{periodName} menu</h1>
           </div>
-          <span className="item-count">{isLoading || !contextReady ? "Loading" : `${displayedItems.length} foods`}</span>
+          {isLoading || !contextReady ? (
+            <span className="item-count">Loading</span>
+          ) : displayMenu.source.mode !== "unavailable" && (
+            <span className="item-count">{displayedItems.length} {displayedItems.length === 1 ? "food" : "foods"}</span>
+          )}
         </div>
+
+        {displayMenu.source.completeness === "partial" && (
+          <p className="partial-note">
+            Partial menu · {displayMenu.source.omittedObservationCount} {displayMenu.source.omittedObservationCount === 1 ? "item" : "items"} omitted across all stations.
+          </p>
+        )}
 
         {error ? (
           <div className="empty-state" role="alert">{error}</div>
@@ -344,10 +340,9 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
               const serving = item.food.servings[0];
               return (
                 <article className="food-row" key={item.id}>
-                  <div className="food-icon" aria-hidden="true">{item.food.name.slice(0, 1)}</div>
                   <div className="food-copy">
                     <h3>{item.food.name}</h3>
-                    <p>{venueById.get(item.venueId)?.displayName ?? "Station/category"} · {serving.displayLabel}</p>
+                    <p>{serving.displayLabel} · {stationNames.get(item.venueId) ?? "Station/category"}</p>
                   </div>
                   <div className="nutrition">
                     <strong>{formatNutrient(serving.nutrition.proteinG, "g")}</strong>
@@ -364,7 +359,6 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
         )}
 
         <div className="sample-note">
-          <span aria-hidden="true">●</span>
           {!contextReady ? (
             <p>Loading the selected menu.</p>
           ) : isSample ? (

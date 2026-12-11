@@ -20,7 +20,9 @@ test("server-renders the unavailable live shell without a sample fallback", asyn
 
   const html = await response.text();
   assert.match(html, /<title>Build a meal \| LionLog<\/title>/i);
-  assert.match(html, /A practical plate, built around your target/i);
+  assert.match(html, /<h1 id="menu-heading">Dinner(?:<!-- -->)? menu<\/h1>/i);
+  assert.match(html, /<summary>Menu source<\/summary>/i);
+  assert.match(html, /<input type="date"/i);
   assert.match(html, /Whole dining hall/i);
   assert.match(html, /PSU snapshots/i);
   assert.match(html, /No validated live or saved menu is available/i);
