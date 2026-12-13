@@ -68,7 +68,8 @@ function fixture({ mode = 'external', run = receiver, proofDate = day, proofProm
   brokenCollector = false, mailThrows = false, previous = {}, now = '2026-11-21T17:28:00Z',
   writerRun = writer, observedMarker = publicBody, originalHost = false,
   omitted = 0, observedCount = 200, standingPolicy, receiptPublishedCount = observedCount - omitted,
-  noReceiver = false, earliestFreshUntil = '2026-11-21T19:00:00Z', githubStatus = 200, markerStatus = 200 } = {}) {
+  checkpointRef = 'refs/heads/lionlog-publication-state', noReceiver = false,
+  earliestFreshUntil = '2026-11-21T19:00:00Z', githubStatus = 200, markerStatus = 200 } = {}) {
   const props = new Map(Object.entries({
     MONITOR_TOKEN: 'synthetic-read-only-token',
     TOKEN_EXPIRES_UTC: '2026-11-22T00:00:00Z',
@@ -100,7 +101,7 @@ function fixture({ mode = 'external', run = receiver, proofDate = day, proofProm
     public: { inventoryVerified: verified, browserVerified: true, markerVerified: true } };
   const checkpoint = { checkpointVersion: 'lionlog.pages-publication-checkpoint.v1',
     repository: { id: 1346360244, name: 'CrunchyBrunch/lionlog' },
-    branch: 'lionlog-publication-state', writerId: 349336648, stateParentSha: parent,
+    branch: checkpointRef, writerId: 349336648, stateParentSha: parent,
     publication: { receiptSha256: hash(bytes(receipt)), manifestSha256: manifestDigest,
       releaseId, sourceSha: productionSha, candidateArtifactId: 501, candidateArtifactDigest: artifactDigest },
     boundary: { runId: proofPromotion, runAttempt: 1, workflowSha: productionSha } };
@@ -414,6 +415,8 @@ test('external proof diagnostics separate unbound proof, rejected provenance, an
     [{}, 'bound', undefined],
     [{ signed: false }, 'not-bound', undefined],
     [{ tamperedManifest: true }, 'not-bound', undefined],
+    [{ checkpointRef: 'lionlog-publication-state' }, 'external-provenance-rejected', undefined],
+    [{ checkpointRef: 'refs/heads/main' }, 'external-provenance-rejected', undefined],
     [{ verified: 'true' }, 'external-provenance-rejected', undefined],
     [{ githubStatus: 503 }, 'exception', 'GitHub read 503'],
     [{ markerStatus: 502 }, 'exception', 'Public marker read 502'],
