@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { scheduledOpportunity, runDailyPublication, type DailyApi } from "../scripts/run-daily-publication.ts";
+import { GitHubHttpError, scheduledOpportunity, runDailyPublication, type DailyApi } from "../scripts/run-daily-publication.ts";
 import { assertStandingPublicationPolicy, BOUNDED_NAME_OMISSION_POLICY, PERCENT_NAME_OMISSION_POLICY, STANDING_PUBLICATION_POLICY }
   from "../infrastructure/publication/standing-policy.ts";
 import { loadPublicationCheckpoint } from "../scripts/publication-checkpoint.ts";
@@ -329,6 +329,53 @@ test("one complete scheduled sequence binds candidate, promotion, public verific
   assert.deepEqual(dispatched.map((entry) => entry.workflow), [
     ".github/workflows/build-live-menu-artifact.yml", ".github/workflows/deploy-github-pages.yml",
   ]);
+});
+
+test("only an initially invisible dispatched run gets bounded status reads, with no second dispatch", async () => {
+  for (const scenario of [
+    { responses: [404, 404, 200], waits: [2_000, 4_000] },
+    { responses: [404, 404, 404, 404], waits: [2_000, 4_000, 8_000], error: /HTTP 404/ },
+    { responses: [403], waits: [], error: /HTTP 403/ },
+    { responses: ["queued", 404], waits: [15_000], error: /HTTP 404/ },
+    { responses: [404, "rerun"], waits: [2_000], error: /identity changed/ },
+    { responses: ["deadline"], waits: [100], error: /bounded daily window/ },
+  ]) {
+    const { api, dispatched, manifest } = await completeSequenceFixture();
+    const get = api.get;
+    const waits: number[] = [];
+    let reads = 0;
+    let elapsed = 0;
+    let checkpointReads = 0;
+    api.get = async (route) => {
+      if (!route.endsWith("/actions/runs/101")) return get(route);
+      assert.equal(route, "repos/CrunchyBrunch/lionlog/actions/runs/101");
+      const response = scenario.responses[reads++];
+      if (response === "deadline") {
+        elapsed = 3 * 60 * 60_000 - 100;
+        throw new GitHubHttpError(route, 404);
+      }
+      if (response === 404 || response === 403) throw new GitHubHttpError(route, response);
+      const promotion = await get(route) as object;
+      if (response === "queued") return { ...promotion, status: "queued", conclusion: null };
+      if (response === "rerun") return { ...promotion, run_attempt: 2 };
+      assert.equal(response, 200);
+      return promotion;
+    };
+    const now = new Date("2026-10-19T09:17:00Z");
+    const sequence = runDailyPublication({ ...fixed, api, now, wallNowMs: () => +now + elapsed,
+      elapsedNowMs: () => elapsed, sleep: async (ms) => { elapsed += ms; waits.push(ms); },
+      loadCheckpoint: async () => ({ checkpoint: { publication: { releaseId: checkpointReads++ === 0
+        ? "c".repeat(64) : manifest.releaseId }, boundary: { runId: 101 } } }) as unknown as Awaited<ReturnType<typeof loadPublicationCheckpoint>>,
+      observePublic: async () => ({ state: "present", releaseId: "c".repeat(64) }) });
+    if (scenario.error) await assert.rejects(sequence, scenario.error);
+    else assert.deepEqual(await sequence, { candidateRunId: 100, promotionRunId: 101, checkpointRunId: 102 });
+    assert.equal(reads, scenario.responses.length);
+    assert.deepEqual(waits, scenario.waits);
+    assert.deepEqual(dispatched.map((entry) => entry.workflow), [
+      ".github/workflows/build-live-menu-artifact.yml", ".github/workflows/deploy-github-pages.yml",
+      ...(scenario.error ? [] : [".github/workflows/advance-refresh-checkpoint.yml"]),
+    ]);
+  }
 });
 
 test("elapsed deadline gates every dispatch and terminal result at equality", async () => {

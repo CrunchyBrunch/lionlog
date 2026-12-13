@@ -4,7 +4,6 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import vm from 'node:vm';
 
@@ -36,7 +35,9 @@ function patchedHost() {
     const source = read('tests/fixtures/hosted-monitor-Code.gs');
     assert.equal(hash(source), '6b8827f77d50341260be37415f904034033445875810bf3d9c7fce1598d535ea');
     writeFileSync(join(dir, 'Code.gs'), source.replace('monitor-recipient@example.invalid', recipient));
-    execFileSync('git', ['apply', '--no-index', fileURLToPath(repoFile('monitor/hosted-Code.gs.patch'))], { cwd: dir });
+    // Checkouts with CRLF conversion must still apply the LF-normalized fixture patch.
+    writeFileSync(join(dir, 'hosted-Code.gs.patch'), read('monitor/hosted-Code.gs.patch'));
+    execFileSync('git', ['apply', '--no-index', 'hosted-Code.gs.patch'], { cwd: dir });
     return readFileSync(join(dir, 'Code.gs'), 'utf8');
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -66,7 +67,8 @@ function fixture({ mode = 'external', run = receiver, proofDate = day, proofProm
   signed = true, verified = true, tamperedManifest = false, step = admission, bound = binding,
   brokenCollector = false, mailThrows = false, previous = {}, now = '2026-11-21T17:28:00Z',
   writerRun = writer, observedMarker = publicBody, originalHost = false,
-  omitted = 0, observedCount = 200, standingPolicy, receiptPublishedCount = observedCount - omitted } = {}) {
+  omitted = 0, observedCount = 200, standingPolicy, receiptPublishedCount = observedCount - omitted,
+  noReceiver = false, earliestFreshUntil = '2026-11-21T19:00:00Z', githubStatus = 200, markerStatus = 200 } = {}) {
   const props = new Map(Object.entries({
     MONITOR_TOKEN: 'synthetic-read-only-token',
     TOKEN_EXPIRES_UTC: '2026-11-22T00:00:00Z',
@@ -83,7 +85,7 @@ function fixture({ mode = 'external', run = receiver, proofDate = day, proofProm
     repository: { id: 1346360244, name: 'CrunchyBrunch/lionlog' },
     source: { commitSha: productionSha, workflowPath: candidate.path, workflowId: 347085467,
       workflowRunId: proofCandidate, workflowRunAttempt: 1 },
-    menu: { serviceDate: proofDate, earliestFreshUntil: '2026-11-21T19:00:00Z',
+    menu: { serviceDate: proofDate, earliestFreshUntil,
       coverage: omitted ? 'partial' : 'complete', omissions: { 'invalid-name': omitted },
       sourceObservationCount: observedCount, publishedObservationCount: observedCount - omitted }, marker: { sha256: hash(publicBody), path: 'release.json' } };
   const bytes = x => Buffer.from(JSON.stringify(x));
@@ -140,7 +142,7 @@ function fixture({ mode = 'external', run = receiver, proofDate = day, proofProm
       assert.ok(locked);
       urls.push(url);
       assert.equal(options.method ?? 'get', 'get');
-      if (url === 'https://crunchybrunch.github.io/lionlog/release.json') return response(200, observedMarker);
+      if (url === 'https://crunchybrunch.github.io/lionlog/release.json') return response(markerStatus, observedMarker);
       if (url === 'https://signed.blob.core.windows.net/binding') {
         assert.equal(options.headers, undefined);
         return response(200, '{}');
@@ -148,7 +150,9 @@ function fixture({ mode = 'external', run = receiver, proofDate = day, proofProm
       assert.ok(url.startsWith(urlRoot));
       assert.equal(options.headers.Authorization, 'Bearer synthetic-read-only-token');
       const route = url.slice(urlRoot.length);
-      if (route === 'git/ref/heads/lionlog-publication-state') return response(200, { object: { sha: state } });
+      if (route === 'git/ref/heads/lionlog-publication-state') {
+        return githubStatus === 200 ? response(200, { object: { sha: state } }) : response(githubStatus, {});
+      }
       if (route === 'commits/' + state) return response(200, { sha: state, commit: { verification: { verified: signed } },
         author: { id: 349336648 }, parents: [{ sha: parent }] });
       if (route.startsWith('contents/')) {
@@ -171,7 +175,7 @@ function fixture({ mode = 'external', run = receiver, proofDate = day, proofProm
       if (route.includes('/runs?')) {
         if (brokenCollector && route.includes('event=discussion_comment')) return response(500, {});
         const rows = route.includes('daily-publication.yml') ? (route.includes('event=discussion_comment')
-          ? [run] : (mode === 'external' ? [] : [{ ...run, event: 'schedule' }]))
+          ? (noReceiver ? [] : [run]) : (mode === 'external' ? [] : [{ ...run, event: 'schedule' }]))
           : [candidate, promotion, writerRun].filter(row => route.includes(row.path.split('/').at(-1)));
         return response(200, { total_count: rows.length, workflow_runs: rows });
       }
@@ -401,4 +405,76 @@ test('November 21 readback verifies only the pinned inert attempt and rejects a 
     const route = 'https://api.github.com/repos/CrunchyBrunch/lionlog/actions/runs/44906581005/attempts/1';
     assert.deepEqual(requests, [route, route + '/jobs?per_page=100']);
   }
+});
+
+test('external proof diagnostics separate unbound proof, rejected provenance, and safe exceptions', () => {
+  const secret = 'synthetic-read-only-token';
+  const constant = 'Invalid or unavailable monitor evidence';
+  for (const [options, status, reason] of [
+    [{}, 'bound', undefined],
+    [{ signed: false }, 'not-bound', undefined],
+    [{ tamperedManifest: true }, 'not-bound', undefined],
+    [{ verified: 'true' }, 'external-provenance-rejected', undefined],
+    [{ githubStatus: 503 }, 'exception', 'GitHub read 503'],
+    [{ markerStatus: 502 }, 'exception', 'Public marker read 502'],
+    [{ observedMarker: 'not json ' + secret }, 'exception', constant],
+  ]) {
+    const f = fixture({ ...options, previous: {} });
+    const detail = f.poll().detail;
+    assert.equal(detail.proofStatus, status);
+    assert.equal(detail.proofReason, reason);
+    assert.equal(detail.completeEvidence, status === 'bound');
+    assert.doesNotMatch(JSON.stringify(detail), new RegExp(secret));
+    if (status !== 'bound') assert.ok(f.mails.some(([, subject]) => subject.includes('ALERT evidence-unavailable')));
+  }
+});
+
+test('previous service date proof before wake raises no completion-freshness alert', () => {
+  const options = { noReceiver: true, proofDate: '2026-11-20', earliestFreshUntil: '2026-11-20T19:00:00Z',
+    now: '2026-11-21T13:00:00Z' };
+  const f = fixture(options);
+  for (let i = 0; i < 2; i++) {
+    const result = f.poll();
+    assert.equal(result.detail.completeEvidence, true);
+    assert.equal(result.detail.publishedDate, '2026-11-20');
+    assert.equal(result.detail.dispatchEvidence, 'complete');
+    assert.equal(result.detail.stage, 'absent');
+    assert.equal(result.detail.proofStatus, 'bound');
+    assert.deepEqual(result.alerts, {});
+  }
+  assert.deepEqual(f.mails, []);
+  // Older proof is still an overdue completion, not a previous service date.
+  const older = fixture({ ...options, proofDate: '2026-11-19', earliestFreshUntil: '2026-11-19T19:00:00Z' });
+  assert.equal(older.poll().alerts['completion-freshness'], true);
+});
+
+test('previous service date proof does not hide missing start, missing admission, or real failures', () => {
+  const previous = { proofDate: '2026-11-20', earliestFreshUntil: '2026-11-20T19:00:00Z' };
+  const start = fixture({ ...previous, noReceiver: true, now: '2026-11-21T15:30:00Z' });
+  const startAlerts = start.poll().alerts;
+  assert.equal(startAlerts['morning-start'], true);
+  assert.equal(startAlerts['completion-freshness'], undefined);
+  assert.match(start.mails[0][1], /ALERT morning-start/);
+  const admission = fixture({ ...previous, noReceiver: true, now: '2026-11-21T17:21:00Z' });
+  assert.equal(admission.poll().alerts['final-admission'], true);
+  assert.match(admission.mails[0][1], /ALERT final-admission/);
+  const failed = fixture({ ...previous, run: { ...receiver, conclusion: 'failure' }, bound: null,
+    now: '2026-11-21T15:00:00Z' });
+  const failure = failed.poll().alerts;
+  assert.equal(failure['workflow-failure'], true);
+  assert.equal(failure['completion-freshness'], true);
+  const starting = fixture({ ...previous, run: { ...receiver, status: 'in_progress', conclusion: null },
+    bound: null, now: '2026-11-21T13:05:00Z' });
+  assert.equal(starting.poll().alerts['completion-freshness'], undefined);
+  const running = fixture({ ...previous, run: { ...receiver, status: 'in_progress', conclusion: null },
+    bound: null, now: '2026-11-21T16:01:00Z' });
+  assert.equal(running.poll().alerts['completion-freshness'], true);
+});
+
+test('expired current-day proof still raises completion-freshness', () => {
+  const f = fixture({ now: '2026-11-21T19:30:00Z' });
+  const result = f.poll();
+  assert.equal(result.detail.publishedDate, day);
+  assert.equal(result.alerts['completion-freshness'], true);
+  assert.match(f.mails[0][1], /ALERT completion-freshness/);
 });

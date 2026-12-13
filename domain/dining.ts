@@ -41,6 +41,7 @@ export interface MenuSource {
   readonly freshUntil?: string | null;
   readonly retainUntil?: string | null;
   readonly sourceUrl?: string | null;
+  readonly snapshotId?: string;
   readonly snapshotVersion?: string;
   readonly warning?: string;
   readonly completeness?: "complete" | "partial";

@@ -2,11 +2,13 @@
 function pollLionLogMonitorDispatch(now, day, token, previous) {
   requireEvidence(typeof token === 'string' && token.trim(), 'Monitor credential missing');
   let proof;
+  let proofException = null;
   try {
     proof = releaseProof(token, true);
-  } catch {
+  } catch (error) {
     // The adapter can still detect a failed receiver when independent proof is unavailable.
     proof = null;
+    proofException = safeLionLogMonitorProofReason(error);
   }
   const complete = proof?.externalBound === true;
   const current = complete && proof.date === day;
@@ -26,6 +28,12 @@ function pollLionLogMonitorDispatch(now, day, token, previous) {
   });
   requireEvidence(evidence.mode === 'external' && evidence.date === day, 'Monitor poll mode or date changed');
 
+  // Diagnostics only. They never feed completeEvidence or any alert decision.
+  evidence.proofStatus = proofException !== null ? 'exception'
+    : complete ? 'bound'
+      : proof?.bound ? 'external-provenance-rejected' : 'not-bound';
+  if (proofException !== null) evidence.proofReason = proofException;
+
   // A successful completed receiver without production binding may have only run the inert job.
   if (evidence.terminal && !evidence.failed && evidence.dispatchEvidence !== 'bound'
     && evidence.dispatchEvidence !== 'conflict') {
@@ -37,6 +45,14 @@ function pollLionLogMonitorDispatch(now, day, token, previous) {
   // An omitted key leaves the existing incident in place in dryRunPoll.
   const alerts = Object.fromEntries(evaluated.events.map(event => [event.key, event.status === 'alert']));
   return { alerts, detail: evidence };
+}
+
+// Only two exact status-code messages may leave releaseProof. Anything else, including
+// parser errors that can echo response text, becomes the constant.
+function safeLionLogMonitorProofReason(error) {
+  const message = error && typeof error.message === 'string' ? error.message : '';
+  return /^(GitHub read [0-9]{3}|Public marker read [0-9]{3})$/.test(message)
+    ? message : 'Invalid or unavailable monitor evidence';
 }
 
 function isLionLogMonitorBoundedPolicy(policy) {

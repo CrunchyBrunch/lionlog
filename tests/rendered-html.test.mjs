@@ -35,7 +35,7 @@ test("server-renders the unavailable live shell without a sample fallback", asyn
   assert.match(viewportTag, /width=device-width/i);
   assert.match(viewportTag, /initial-scale=1/i);
   assert.match(viewportTag, /viewport-fit=cover/i);
-  assert.match(html, /v0\.2\.0-alpha\.4/i);
+  assert.match(html, /v0\.4\.0/i);
   assert.match(html, /apple-mobile-web-app-status-bar-style" content="black-translucent"/i);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton|Your site is taking shape/i);
 });

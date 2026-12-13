@@ -131,12 +131,31 @@ function assertProductionRef(value: unknown, config: RefreshConfiguration): void
   }
 }
 
+export class GitHubHttpError extends Error {
+  readonly status: number;
+  constructor(route: string, status: number) {
+    super(`GitHub API ${route} returned HTTP ${status}.`);
+    this.status = status;
+  }
+}
+
 async function waitForRun(api: DailyApi, id: number, workflow: string, workflowId: number | undefined,
   config: RefreshConfiguration, sleep: (ms: number) => Promise<void>, remainingMs: () => number): Promise<void> {
   const branch = config.productionRef.slice("refs/heads/".length);
+  // A dispatch can return its run ID before the first GET sees it. Never repeat the dispatch.
+  const visibilityDelays = [2_000, 4_000, 8_000];
   while (true) {
     remainingMs();
-    const run = await api.get(`repos/${REPOSITORY}/actions/runs/${id}`) as GitHubRun;
+    let run: GitHubRun;
+    try {
+      run = await api.get(`repos/${REPOSITORY}/actions/runs/${id}`) as GitHubRun;
+    } catch (error) {
+      const delay = visibilityDelays.shift();
+      if (!(error instanceof GitHubHttpError) || error.status !== 404 || delay === undefined) throw error;
+      await sleep(Math.min(delay, remainingMs()));
+      continue;
+    }
+    visibilityDelays.length = 0;
     remainingMs();
     if (run?.id !== id || run.path !== workflow || (workflowId !== undefined && run.workflow_id !== workflowId)
       || run.event !== "workflow_dispatch" || run.run_attempt !== 1 || run.head_sha !== config.productionSha
@@ -353,7 +372,7 @@ class GitHubApi implements DailyApi {
       redirect: "error", headers: { accept: "application/vnd.github+json", authorization: `Bearer ${this.token}`,
         "x-github-api-version": "2026-03-10", ...(body === undefined ? {} : { "content-type": "application/json" }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(Math.floor(timeout)) });
-    if (!response.ok || response.redirected) throw new Error(`GitHub API ${route} returned HTTP ${response.status}.`);
+    if (!response.ok || response.redirected) throw new GitHubHttpError(route, response.status);
     return response;
   }
   async get(route: string, budgetMs?: number): Promise<unknown> { return (await this.request(route, undefined, budgetMs)).json(); }

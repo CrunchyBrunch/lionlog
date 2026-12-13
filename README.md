@@ -1,12 +1,14 @@
 # LionLog
 
-LionLog is a mobile-first dining hall menu browser. The `v0.2.0-alpha.4` milestone prepares a manually dispatched, reviewable GitHub Pages field-release artifact containing the PWA and fresh validated Penn State public-menu snapshots, with a separate explicit sample mode. It does not deploy that artifact.
+LionLog v0.4.0 is a mobile dining hall menu and single-meal macro planner. Choose a hall, meal and date. Search within the selected stations, sort by nutrition or open a food for its full posted details. Tap + to add a serving, then open My plate to adjust portions, undo removals and compare calories, protein, carbs and fat with optional targets.
+
+Portions multiply the entire posted serving. Half servings are estimates. Missing nutrients make the corresponding totals incomplete. Unknown allergen data does not imply a food is safe. The app stores a preferred hall, targets per meal period and one draft per mode on this device. A draft restores only against the same menu revision. There are no accounts, daily logs or automatic recommendations.
 
 The PWA does not scrape Penn State. Manual ingestion retrieves and parses source HTML outside React, validates a versioned JSON snapshot, and stores it under the ignored `work/` cache. A separate manual export validates that output again and writes a static catalog and independently loadable snapshots. Browser-delivered JavaScript and JSON are public and contain no client secret.
 
 Menu and nutrition information is sourced from Penn State Campus Dining's [public Daily Menu](https://www.absecom.psu.edu/menus/user-pages/daily-menu.cfm). LionLog is independent and is not affiliated with or endorsed by Penn State. It does not use an official Penn State API and does not claim a partnership or supported private integration.
 
-The PWA distinguishes `live`, `cached`, `stale`, `sample`, and `unavailable` states. Missing or expired publications remain unavailable; sample foods are never substituted automatically. This release is a menu browser, not a recommendation engine, and does not include an optimizer, nutrition targets, accounts, diary, analytics, or scheduled production scraping. Pages deployment remains a separate manual owner action.
+The PWA distinguishes `live`, `cached`, `stale`, `sample`, and `unavailable` states. Missing or expired publications remain unavailable; sample foods are never substituted automatically. The activated daily route can prepare, publish and verify fresh menus using the owner-approved production revision. A code merge does not promote a new revision. See [daily publication](docs/daily-publication-activation.md) and [the external dispatcher](docs/discussions-dispatcher-cutover.md).
 
 ## Requirements
 
@@ -35,7 +37,7 @@ LIONLOG_PUBLIC_ORIGIN=https://crunchybrunch.github.io \
 npm run build
 ```
 
-The result is emitted beneath `dist/client/`. The ordinary review-artifact workflow does not deploy and cannot contact Penn State. The separate Alpha 4 field-release preparation workflow can contact PSU only after an intentional trusted `workflow_dispatch`, builds a retained artifact, and has no deployment permission or step. The separate deployment workflow runs only after an intentional dispatch from `main`; see the [deployment handoff](docs/github-pages-deployment.md).
+The result is emitted beneath `dist/client/`. The ordinary review-artifact workflow does not deploy and cannot contact Penn State. Candidate preparation, Pages promotion and signed checkpoint advancement use separate workflows. Production rollout requires owner approval. See the [deployment handoff](docs/github-pages-deployment.md).
 
 ## Verify
 
