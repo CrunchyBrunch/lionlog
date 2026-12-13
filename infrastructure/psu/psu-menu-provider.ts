@@ -120,6 +120,7 @@ export class PsuMenuProvider implements MenuProvider {
         freshUntil: selection.snapshot.freshUntil,
         retainUntil: selection.snapshot.retainUntil,
         sourceUrl: selection.snapshot.query.sourceUrl,
+        snapshotId: selection.snapshot.snapshotId,
         snapshotVersion: selection.snapshot.schemaVersion,
         completeness: selection.snapshot.coverage.status,
         omittedObservationCount: selection.snapshot.coverage.omissions["invalid-name"],

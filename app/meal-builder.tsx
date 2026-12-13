@@ -3,6 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { liveMenuBrowser, sampleMenuBrowser } from "../application/browser-container.ts";
 import { activeServiceDate, createCoalescedRevalidation, menuForDisplay, millisecondsUntilMenuRevalidation, millisecondsUntilNextServiceDate } from "../application/service-date.ts";
+import { findFoods, type Sort } from "../domain/plate.ts";
+import { defaultPeriod, resumePeriod, plateKey, readPreference, savePreference } from "../application/plate-storage.ts";
+import { FoodRow, PlateTray, usePlate } from "./plate.tsx";
 import type { DiningHall, DiningVenue, MealPeriod, Menu, MenuSelection } from "../domain/dining.ts";
 
 export interface MealBuilderInitialData {
@@ -47,8 +50,10 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
   const venues = contextReady && displayMenu.source.mode !== "unavailable"
     ? selection.venues : NO_VENUES;
   const effectiveVenueIds = venues.length > 0 ? selectedVenueIds : NO_SELECTED_VENUES;
-  const displayedItems = displayMenu.items.filter((item) =>
-    effectiveVenueIds.length === 0 || effectiveVenueIds.includes(item.venueId));
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<Sort>("menu");
+  const displayedItems = findFoods(displayMenu.items.filter(item =>
+    effectiveVenueIds.length === 0 || effectiveVenueIds.includes(item.venueId)), search, sort);
   const displayMenuDelay = millisecondsUntilMenuRevalidation(displayMenu.source);
 
   const hallById = useMemo(
@@ -70,14 +75,46 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
   const periodName = periods.find((period) => period.id === periodId)?.displayName ?? "Meal";
   const hallTimeZone = hallById.get(hallId)?.timeZone ?? "America/New_York";
   const isSample = dataMode === "sample";
+  const plate = usePlate(displayMenu, isSample);
+  const revision = plateKey(displayMenu);
+  const selectedHall = hallById.get(hallId);
+  const today = activeServiceDate(serviceDate, false, hallTimeZone);
+
+  // Read device preferences after hydration, before requesting the first snapshot.
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      const preferredId = readPreference("hall");
+      const hall = initial.halls.find(candidate => candidate.id === preferredId) ?? initial.halls[0];
+      const day = activeServiceDate("", false, hall.timeZone);
+      const pending = readPreference("live.plate");
+      setHallId(hall.id);
+      setPeriodId(resumePeriod(pending, day, hall.id, initial.periods) ?? defaultPeriod(hall.timeZone));
+      setServiceDate(day);
+      setActivated(true);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [initial]);
+
+  function chooseDate(value: string, explicit: boolean) {
+    if (!value || (value !== serviceDate && !plate.confirmSwitch())) return;
+    dateExplicitRef.current = explicit;
+    setDateExplicit(explicit);
+    if (value === serviceDate) return;
+    menuRequestId.current += 1;
+    setIsLoading(true);
+    setError(null);
+    setServiceDate(value);
+    setSearch("");
+    setSelectedVenueIds([]);
+  }
 
   useEffect(() => {
     const next = activeServiceDate(serviceDate, dateExplicitRef.current, hallTimeZone);
     if (next !== serviceDate) {
+      setSearch("");
       setSelectedVenueIds([]);
       setServiceDate(next);
     }
-    setActivated(true);
   }, [hallTimeZone, serviceDate]);
 
   useEffect(() => {
@@ -163,7 +200,8 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
   }, [activated, contextLoading, hallId, menuBrowser, periodId, reloadRevision, serviceDate]);
 
   async function chooseDataMode(nextMode: "live" | "sample") {
-    if (nextMode === dataMode) return;
+    if (nextMode === dataMode || !plate.confirmSwitch()) return;
+    setSearch("");
     const requestId = ++contextRequestId.current;
     menuRequestId.current += 1;
     setIsLoading(true);
@@ -175,8 +213,8 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
     try {
       const context = await browser.loadContext();
       if (requestId !== contextRequestId.current) return;
-      const nextHall = context.halls[0];
-      const nextPeriod = context.periods.find((period) => period.id === "dinner") ?? context.periods[0];
+      const nextHall = (nextMode === "live" && context.halls.find(hall => hall.id === readPreference("hall"))) || context.halls[0];
+      const nextPeriod = context.periods.find((period) => period.id === (nextMode === "sample" ? "dinner" : defaultPeriod(hallTimeZone))) ?? context.periods[0];
       setHalls(context.halls);
       setPeriods(context.periods);
       if (nextHall && nextPeriod) {
@@ -192,6 +230,9 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
   }
 
   function chooseHall(nextHallId: string) {
+    if (nextHallId === hallId || !plate.confirmSwitch()) return;
+    if (!isSample) savePreference("hall", nextHallId);
+    setSearch("");
     menuRequestId.current += 1;
     setIsLoading(true);
     setError(null);
@@ -239,6 +280,8 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
           <label>
             <span>Meal period</span>
             <select value={periodId} disabled={contextLoading} onChange={(event) => {
+              if (event.target.value === periodId || !plate.confirmSwitch()) return;
+              setSearch("");
               menuRequestId.current += 1;
               setIsLoading(true);
               setError(null);
@@ -252,18 +295,11 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
           </label>
           <label>
             <span>Service date</span>
-            <input type="date" value={serviceDate} disabled={contextLoading} onChange={(event) => {
-              menuRequestId.current += 1;
-              dateExplicitRef.current = true;
-              setDateExplicit(true);
-              setIsLoading(true);
-              setError(null);
-              setServiceDate(event.target.value);
-              setSelectedVenueIds([]);
-            }} />
+            <input type="date" value={serviceDate} disabled={contextLoading} onChange={event => chooseDate(event.target.value, true)} />
           </label>
         </div>
 
+        {dateExplicit && <button className="today" onClick={() => chooseDate(today, false)}>Back to today</button>}
         <details className="venue-picker" hidden={venues.length === 0}>
           <summary>Stations <span>{effectiveVenueIds.length === 0
             ? "All stations"
@@ -306,6 +342,10 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
           <div>
             <p className="section-kicker">{!contextReady ? "Loading" : isSample ? "Sample demo" : `Source state: ${displayMenu.source.mode}`}</p>
             <h1 id="menu-heading">{periodName} menu</h1>
+            {displayMenu.source.retrievedAt && <p className="updated">
+              {serviceDate === today ? "Today" : serviceDate} · Updated {new Date(displayMenu.source.retrievedAt).toLocaleTimeString("en-US",
+                { hour: "numeric", minute: "2-digit", timeZone: hallTimeZone })} ET
+            </p>}
           </div>
           {isLoading || !contextReady ? (
             <span className="item-count">Loading</span>
@@ -320,12 +360,31 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
           </p>
         )}
 
+        {displayMenu.items.length > 0 && (
+          <div className="tools">
+            <label className="search">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+              </svg>
+              <input type="search" placeholder="Search foods" aria-label="Search foods" value={search}
+                onChange={event => setSearch(event.target.value)} />
+            </label>
+            <select aria-label="Sort foods" value={sort} onChange={event => setSort(event.target.value as Sort)}>
+              <option value="menu">Menu order</option>
+              <option value="protein">Most protein</option>
+              <option value="calories">Lowest calories</option>
+              <option value="density">Protein per cal</option>
+            </select>
+          </div>
+        )}
         {error ? (
           <div className="empty-state" role="alert">{error}</div>
         ) : displayedItems.length === 0 && (!isLoading || displayMenu.source.mode === "unavailable") ? (
           <div className="empty-state">
             {!contextReady ? "Loading the selected menu." : displayMenu.source.mode === "unavailable"
               ? "No validated live or saved menu is available for this context."
+              : displayMenu.items.length > 0
+                ? <>No foods match your filters. <button onClick={() => { setSearch(""); setSelectedVenueIds([]); }}>Clear filters</button></>
               : isSample
                 ? "No sample foods match this context."
                 : displayMenu.items.length === 0
@@ -336,25 +395,9 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
           </div>
         ) : (
           <div className={`menu-list ${isLoading ? "is-loading" : ""}`}>
-            {displayedItems.map((item) => {
-              const serving = item.food.servings[0];
-              return (
-                <article className="food-row" key={item.id}>
-                  <div className="food-copy">
-                    <h3>{item.food.name}</h3>
-                    <p>{serving.displayLabel} · {stationNames.get(item.venueId) ?? "Station/category"}</p>
-                  </div>
-                  <div className="nutrition">
-                    <strong>{formatNutrient(serving.nutrition.proteinG, "g")}</strong>
-                    <span>protein</span>
-                  </div>
-                  <div className="nutrition calories">
-                    <strong>{formatNutrient(serving.nutrition.calories)}</strong>
-                    <span>cal</span>
-                  </div>
-                </article>
-              );
-            })}
+            {displayedItems.map(item => (
+              <FoodRow key={revision + item.id} item={item} station={stationNames.get(item.venueId)} plate={plate} />
+            ))}
           </div>
         )}
 
@@ -382,16 +425,15 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
         </div>
       </section>
 
+      {displayMenu.items.length > 0 && <PlateTray key={revision} plate={plate} sample={isSample}
+        stale={displayMenu.source.mode === "stale"}
+        context={[selectedHall?.displayName, periodName, serviceDate].join(" · ")} />}
       <footer className="milestone-note">
-        <span>v0.2.0-alpha.4</span>
+        <span>v0.4.0</span>
         <p>Cached public-menu delivery · no official PSU API.</p>
       </footer>
     </main>
   );
-}
-
-function formatNutrient(value: number | null, suffix = ""): string {
-  return value === null ? "—" : `${value}${suffix}`;
 }
 
 function formatRetrievedAt(value: string): string {

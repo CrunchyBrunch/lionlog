@@ -178,6 +178,22 @@ test("React-controlled historical date and target-wide offline reload use only v
             .find((button) => button.textContent === "Sample demo")).click()`);
           await waitForState((state) => (state as { samplePressed?: boolean; itemNames?: unknown[] }).samplePressed === true
             && (state as { itemNames?: unknown[] }).itemNames!.length > 0);
+          const click = (selector: string) => evaluatePage(`document.querySelector(${JSON.stringify(selector)}).click()`);
+          await click(".food-copy button");
+          assert.ok(await evaluatePage('document.querySelector("dialog[open]").innerText.includes("Carbs")'));
+          await click("dialog .primary");
+          await click(".tray-button");
+          await click(".plate-actions button");
+          await evaluatePage('document.querySelector("input[name=calories]").value = "600"');
+          await click(".goals .primary");
+          await click(".stepper button:last-child");
+          assert.equal(await evaluatePage('document.querySelector(".macro-grid strong").textContent'), "360");
+          assert.match(String(await evaluatePage('document.querySelector(".macro-grid").innerText')), /240 left/);
+          await click(".remove");
+          await click(".undo button");
+          assert.equal(await evaluatePage('document.querySelector(".stepper strong").textContent'), "1.5");
+          await click(".plate-actions button:last-child");
+          await click("dialog .primary");
           await evaluatePage(`document.querySelector(".venue-picker summary").click()`);
           assert.equal(await evaluatePage(`(() => {
             const shell = document.querySelector(".site-shell");
