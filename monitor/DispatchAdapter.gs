@@ -219,8 +219,15 @@ function evaluateLionLogDispatchPoll(e, now, previous) {
     && Number.isFinite(e.freshUntil) && now.getTime() < e.freshUntil;
   const started = Number.isFinite(e.startedAt);
   const productionStarted = e.mode === 'external' ? e.productionStarted === true : started;
+  // Yesterday's proof can expire overnight. Keep independent missing start, admission and
+  // receiver timeout checks active while waiting for today's signed publication.
+  const dayStart = Date.parse(e.date + 'T00:00:00Z');
+  const waitingForToday = Number.isFinite(dayStart) && e.knownGood === true && e.integrity === 'match'
+    && e.terminal !== true && e.failed !== true
+    && e.publishedDate === new Date(dayStart - 86400000).toISOString().slice(0, 10);
   const overdue = (started && now.getTime() >= e.startedAt + 3 * 3600000)
-    || (proofComplete && Number.isFinite(e.freshUntil) && now.getTime() >= e.freshUntil);
+    || (proofComplete && Number.isFinite(e.freshUntil) && !waitingForToday
+      && now.getTime() >= e.freshUntil);
   transition('evidence-unavailable', complete ? false : (pending && proofComplete ? null : true));
   transition('workflow-failure', e.failed === true ? true : (success ? false : null));
   transition('morning-start', productionStarted || success ? false
