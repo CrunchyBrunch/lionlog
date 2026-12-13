@@ -107,7 +107,7 @@ function isLionLogMonitorReleaseBound(commit, cp, receipt, manifest) {
   const repositoryMatches = repo => repo?.id === 1346360244 && repo.name === 'CrunchyBrunch/lionlog';
   return commit.commit.verification.verified === true && sha(commit.sha) && sha(cp.stateParentSha)
     && cp.checkpointVersion === 'lionlog.pages-publication-checkpoint.v1'
-    && cp.branch === 'lionlog-publication-state' && repositoryMatches(cp.repository)
+    && cp.branch === 'refs/heads/lionlog-publication-state' && repositoryMatches(cp.repository)
     && receipt.receiptVersion === 'lionlog.pages-flat-receipt.v1'
     && receipt.workflow.sha === cp.boundary.workflowSha && sha(receipt.workflow.sha)
     && positive(receipt.workflow.runId) && positive(receipt.workflow.runAttempt)
