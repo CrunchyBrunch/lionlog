@@ -79,30 +79,33 @@ function GoalEditor({ plate, done }: { plate: Plate; done: () => void }) {
       plate.saveGoals(values, String(data.get("diet")), excluded);
       done();
     }}>
-      <p>Set your own targets for this meal period. Leave a field blank to skip it.</p>
+      <p>Leave any target blank to skip it.</p>
       {macros.map(key => (
         <label key={key}>{names[key]} {units(key) ? "(g)" : "(kcal)"}
-          <input type="number" inputMode="decimal" min="0" step="0.1" max="99999" placeholder="Optional"
+          <input type="number" inputMode="decimal" min="0" step="0.1" max="99999"
             name={key} defaultValue={plate.goals[key]} />
         </label>
       ))}
       {error && <p role="alert">{error}</p>}
-      <label>Required menu label
-        <select name="diet" defaultValue={plate.request.diet}>
-          <option value="any">No requirement</option><option value="meatless">Meatless or vegan</option>
-          <option value="vegan">Vegan</option>
-        </select>
-      </label>
-      <label>Skip a food
-        <select value="" onChange={event => setExcluded([...excluded, event.target.value])}>
-          <option value="" disabled>Choose from this menu</option>
-          {[...new Set(plate.menu.items.map(item => item.food.name))].filter(name => !isNotice(name) && !excluded.includes(name.toLowerCase()))
-            .map(name => <option key={name} value={name.toLowerCase()}>{name}</option>)}
-        </select>
-      </label>
-      {excluded.map(name => <button className="exclude" type="button" key={name}
-        onClick={() => setExcluded(excluded.filter(other => other !== name))}>Allow {name} again ×</button>)}
-      <p className="fine">Suggestions use these labels and skip exact food names across meals. Check ingredients at the counter. This cannot verify allergy safety.</p>
+      <details open={plate.request.diet !== "any" || plate.request.excluded.length > 0}>
+        <summary>Food preferences</summary>
+        <label>Required menu label
+          <select name="diet" defaultValue={plate.request.diet}>
+            <option value="any">No requirement</option><option value="meatless">Meatless or vegan</option>
+            <option value="vegan">Vegan</option>
+          </select>
+        </label>
+        <label>Skip a food
+          <select value="" onChange={event => setExcluded([...excluded, event.target.value])}>
+            <option value="" disabled>Choose from this menu</option>
+            {[...new Set(plate.menu.items.map(item => item.food.name))].filter(name => !isNotice(name) && !excluded.includes(name.toLowerCase()))
+              .map(name => <option key={name} value={name.toLowerCase()}>{name}</option>)}
+          </select>
+        </label>
+        {excluded.map(name => <button className="exclude" type="button" key={name}
+          onClick={() => setExcluded(excluded.filter(other => other !== name))}>Allow {name} again ×</button>)}
+        <p className="fine">Applies across meals by label and exact food name. This cannot verify allergy safety. Check ingredients at the counter.</p>
+      </details>
       <div className="sheet-actions">
         <button type="button" onClick={done}>Cancel</button>
         <button className="primary" type="submit">Save targets</button>
@@ -111,15 +114,14 @@ function GoalEditor({ plate, done }: { plate: Plate; done: () => void }) {
   );
 }
 
-export function PlateTray({ plate, context, sample, stale, stations, categories, period }: {
-  plate: Plate; context: string; sample: boolean; stale: boolean; stations: Map<string, string>; categories: Map<string, string>; period: string;
+export function PlateTray({ plate, pickup, context, sample, stale, stations, categories, period }: {
+  plate: Plate; pickup: boolean; context: string; sample: boolean; stale: boolean; stations: Map<string, string>; categories: Map<string, string>; period: string;
 }) {
   const [panel, setPanel] = useState<"plate" | "goals" | "swap" | "item" | "preview" | null>(null);
   const [itemId, setItemId] = useState("");
   const item = plate.lines.find(line => line.id === itemId);
   const count = plate.lines.length;
   const targeted = Object.keys(plate.goals).length > 0;
-  const pickup = plate.pickup && !plate.historical && !stale && !plate.mismatch.length && !plate.request.invalid;
   const swaps = panel === "swap" && item ? plate.swaps(item) : [];
   const canConfirm = !plate.historical && !stale && !plate.request.invalid && !plate.mismatch.length;
   const opening = (line: MenuItem) => { setItemId(line.id); setPanel("item"); };
@@ -128,11 +130,6 @@ export function PlateTray({ plate, context, sample, stale, stations, categories,
     const name = stations.get(line.venueId) ?? "Station";
     groups.set(name, [...groups.get(name) ?? [], line]);
   }
-  const showMenu = () => {
-    const menu = document.getElementById("foods");
-    menu?.focus({ preventScroll: true });
-    menu?.scrollIntoView({ block: "start" });
-  };
   const confirm = () => {
     plate.confirm();
     document.getElementById("plan")?.focus({ preventScroll: true });
@@ -161,58 +158,50 @@ export function PlateTray({ plate, context, sample, stale, stations, categories,
         {plate.mismatch.length > 0 && <p className="caution">Kept from your edits, outside current choices · {plate.mismatch.map(line => line.food.name).join(", ")}. Change your choices or remove these foods before pickup.</p>}
         <div className="ticket-head">
           <h2>{pickup ? "Your pickup list" : !count ? "Plan your " + period : plate.edited ? "Your " + period : "Suggested " + period}</h2>
-          {!pickup && count > 0 && <button onClick={editGoals}>{targeted ? "Edit" : "Set"} targets</button>}
+          {!pickup && (count > 0 || !targeted) && <button className={!count ? "solid" : ""} onClick={editGoals}>{targeted ? "Edit" : "Set"} targets</button>}
         </div>
         {!count ? <>
-          <p>{!targeted ? "Start with any target or choose foods from the menu." :
-            plate.alternate ? "Your targets are saved. Start a new plate anytime." :
-            "No suggestion for these choices. Check stations, food exclusions and posted nutrition."}</p>
-          <div className="ticket-actions">
+          {targeted && !plate.alternate && <p>No suggestion found. Check stations, food preferences and posted nutrition.</p>}
+          {targeted && <div className="ticket-actions">
             {plate.alternate && <button className="solid" onClick={another}>Suggest a plate</button>}
-            <button className={!targeted ? "solid" : ""} onClick={editGoals}>{targeted ? "Edit" : "Set"} targets</button>
-            <button onClick={showMenu}>Browse menu ↓</button>
-          </div>
+            <button onClick={editGoals}>Edit targets</button>
+          </div>}
         </> : <>
           {[...groups].map(([name, foods]) => <div key={name}>
-            {(pickup || groups.size > 1) && <h3 className="station-title">{stationLabel(name)}</h3>}
+            <h3 className="station-title">{stationLabel(name)}</h3>
             {foods.map(line => {
               const serving = line.food.servings[0], n = plate.portions[line.id];
               return <button className="ticket-line" key={line.id} onClick={() => opening(line)}>
                 <Quantity label={serving.displayLabel} amount={n} />
-                <span><strong>{line.food.name}</strong><small>
-                  {plate.locks[line.id] && "Locked · "}{groups.size === 1 && !pickup && (name === "South Side Buffet" ? categories.get(line.venueId)?.replace(/^SOUTH SIDE BUFFET /i, "").toLowerCase() : stationLabel(name)) + " · "}
-                  {serving.nutrition.calories === null ? "—" : Math.round(n * serving.nutrition.calories * 100) / 100} cal
-                  {" · "}{serving.nutrition.proteinG === null ? "—" : Math.round(n * serving.nutrition.proteinG * 100) / 100}g protein
-                </small></span><span aria-hidden="true">›</span>
+                <span><strong>{line.food.name}</strong>{plate.locks[line.id] && <small>Locked</small>}</span><span aria-hidden="true">›</span>
               </button>;
             })}
           </div>)}
-          <Comparison totals={plate.totals} goals={plate.goals} />
-          {largeMiss && !pickup && <p className="caution">This plate misses at least one target by more than 20% or exceeds a zero target. Your targets haven’t changed.</p>}
+          {pickup ? <details><summary>Plate totals</summary><Comparison totals={plate.totals} goals={plate.goals} /></details>
+            : <Comparison totals={plate.totals} goals={plate.goals} />}
+          {largeMiss && !pickup && <p className="caution">This plate exceeds a zero target or misses a target by over 20%.</p>}
           {pickup ? <p className="fine">Check availability at the counter. Nothing is logged as eaten.</p> :
-            <div className="ticket-actions">
-              {targeted && !plate.historical && !stale && (plate.alternate ? <button onClick={another}>Try another</button>
+            targeted && <div className="ticket-actions">
+              {!plate.historical && !stale && (plate.alternate ? <button onClick={another}>Try another</button>
                 : <p className="fine">{plate.lockedConflict ? "Review locked foods before trying another." : "No different plate found within your choices."}</p>)}
-              <button onClick={showMenu}>+ Add food</button>
-              {targeted && <details><summary>Why this plate?</summary>
+              <details><summary>Why this plate?</summary>
                 <p className="fine">{plate.edited ? "Your edits stay in place. " : ""}We compare {Object.keys(plate.goals).map(key => names[key as Macro].toLowerCase()).join(", ")} above and below your targets, favoring fewer stops and whole servings. This plate has {groups.size} {groups.size === 1 ? "stop" : "stops"}. Locks keep the exact amount. Portions are estimates.</p>
-              </details>}
+              </details>
             </div>}
         </>}
         {count > 0 && plate.totals.some(t => t.missing) && <p className="fine">Some posted nutrients are missing. Incomplete totals cannot be compared.</p>}
         {plate.undo && !panel && <div className="undo">{plate.notice}<button onClick={plate.undo}>Undo</button></div>}
       </section>
-      <div className="tray"><div className="tray-inner">
-        <button className="tray-button" aria-haspopup="dialog" onClick={() => setPanel("plate")}>
+      {count > 0 && <div className="tray"><div className="tray-inner">
+        {!pickup && <button className="tray-button" aria-haspopup="dialog" onClick={() => setPanel("plate")}>
           <span className="tray-name">{sample ? "Sample plate" : "My plate"} <b>{count}</b></span>
-          <span>{count ? (cal.missing ? "—" : cal.value) + " cal · " + (protein.missing ? "—" : protein.value) + "g protein"
-            : Object.keys(plate.goals).length ? "View targets" : "Set targets"}</span>
+          <span>{(cal.missing ? "—" : cal.value) + " cal · " + (protein.missing ? "—" : protein.value) + "g protein"}</span>
           <svg width="16" height="10" viewBox="0 0 16 10" aria-hidden="true"><path d="M1 9 8 2l7 7" fill="none" stroke="currentColor" strokeWidth="2" /></svg>
-        </button>
-        {!!count && (canConfirm || pickup) && <button className="accept" onClick={confirm}>{pickup ? "Edit plate" : "Use this plate"}</button>}
+        </button>}
+        {canConfirm && <button className="accept" onClick={confirm}>{pickup ? "Edit plate" : "Use this plate"}</button>}
         </div>
-        <span className="sr-only" role="status">{plate.notice}</span>
-      </div>
+      </div>}
+      <span className="sr-only" role="status">{plate.notice}</span>
       {panel && <Sheet title={panel === "goals" ? "Meal targets" : panel === "swap" ? "Swap food" : panel === "preview" ? "Replace unlocked foods?" : panel === "item" ? "Edit food" : sample ? "Sample plate" : "My plate"} dismiss={dismiss}>
         <p className="sheet-context">{context}</p>
         {stale && <p className="caution">Saved menu · availability may have changed.</p>}
@@ -235,19 +224,26 @@ export function PlateTray({ plate, context, sample, stale, stations, categories,
         </> : (
           <>
             <MacroStrip plate={plate} />
-            <div className="plate-actions">
+            {panel === "plate" && <div className="plate-actions">
               <button onClick={() => { setFromTray(true); setPanel("goals"); }}>{Object.keys(plate.goals).length ? "Edit targets" : "Set targets"}</button>
               {count > 0 && !Object.keys(plate.locks).length && <button onClick={plate.clear}>Clear plate</button>}
-            </div>
+            </div>}
             {plate.undo && <div className="undo" role="status">{plate.notice}<button onClick={plate.undo}>Undo</button></div>}
             {!count && <p className="empty-state">Tap + beside a food to add one serving.</p>}
-            {(panel === "item" && item ? [item] : plate.lines).map(item => {
+            {(panel === "item" ? (item ? [item] : []) : plate.lines).map(item => {
               const serving = item.food.servings[0];
               const n = plate.portions[item.id];
               const step = serving.increment ?? 0.5;
               return (
                 <div className="plate-line" key={item.id}>
-                  <div><h3>{item.food.name}</h3><p>{n} × {serving.displayLabel}</p></div>
+                  <div>
+                    <h3>{item.food.name}</h3>
+                    <p>{n} × {serving.displayLabel}</p>
+                    {panel === "item" && <>
+                      <p>{categories.get(item.venueId)}</p>
+                      <p>{serving.nutrition.calories ?? "—"} cal · {serving.nutrition.proteinG ?? "—"}g protein per serving</p>
+                    </>}
+                  </div>
                   <button aria-label={(plate.locks[item.id] ? "Unlock " : "Lock ") + item.food.name} aria-pressed={!!plate.locks[item.id]} onClick={() => plate.lock(item)}>{plate.locks[item.id] ? "Unlock" : "Lock"}</button>
                   {!plate.locks[item.id] && <>
                   {!stale && !plate.historical && <button aria-label={"Swap " + item.food.name} onClick={() => { setItemId(item.id); setPanel("swap"); }}>Swap</button>}
