@@ -107,12 +107,38 @@ async function exactCI(read, target) {
   return { ci: run.id, tree: commit.tree.sha };
 }
 
+// Every promotion covered by the signed boundary must still be on the same
+// attempt after approval, including old runs that do not sort onto page one.
+export async function promotionHistory(read) {
+  const runs = [], seen = new Set();
+  let total;
+  for (let page = 1; page <= 10; page++) {
+    const result = await read("actions/workflows/347992874/runs?per_page=100&page=" + page);
+    total ??= result.total_count;
+    check(Number.isSafeInteger(total) && total > 0 && total <= 1000 && result.total_count === total
+      && Array.isArray(result.workflow_runs) && result.workflow_runs.length === Math.min(100, total - runs.length),
+    "Promotion history incomplete.");
+    for (const run of result.workflow_runs) {
+      check(Number.isSafeInteger(run.id) && run.id > 0 && !seen.has(run.id)
+        && Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0 && run.status === "completed",
+      "Invalid or active promotion.");
+      seen.add(run.id);
+      runs.push({ id: run.id, run_attempt: run.run_attempt, conclusion: run.conclusion });
+    }
+    if (runs.length === total) return runs.sort((a, b) => b.id - a.id);
+  }
+  throw new Error("Promotion history truncated.");
+}
+
+export function historyDigest(runs) {
+  return createHash("sha256").update(JSON.stringify(runs)).digest("hex");
+}
+
 async function predecessor(read, proof, request) {
   await ref(read, "lionlog-publication-state", proof.state);
-  const page = await read("actions/workflows/347992874/runs?per_page=1");
-  const latest = page.workflow_runs[0];
-  check(page.workflow_runs.length === 1 && latest.id === proof.promotion && latest.run_attempt === 1
-    && latest.status === "completed" && latest.conclusion === "success", "Promotion history changed.");
+  const runs = await promotionHistory(read);
+  check(historyDigest(runs) === proof.history && runs[0].id === proof.promotion
+    && runs[0].run_attempt === 1 && runs[0].conclusion === "success", "Promotion history changed.");
   const marker = await request("https://crunchybrunch.github.io/lionlog/release.json",
     { redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000) });
   check(marker.status === 200 && createHash("sha256").update(new Uint8Array(await marker.arrayBuffer()))
@@ -130,11 +156,18 @@ export async function inspect(p, read, proof, request = fetch) {
   const ci = await exactCI(read, p.sha);
   await predecessor(read, proof, request);
   await idle(read);
-  return { ...p, ...ci, state: proof.state, promotion: proof.promotion, marker: proof.marker };
+  return { ...p, ...ci, state: proof.state, promotion: proof.promotion, marker: proof.marker,
+    history: proof.history, previewAt: proof.previewAt };
 }
 
 export async function stage(p, proof, read, app, request = fetch, clock = Date.now) {
-  safeTime(clock());
+  const checkTime = () => {
+    const now = clock();
+    safeTime(now);
+    check(Number.isSafeInteger(proof.previewAt) && proof.previewAt <= now
+      && now - proof.previewAt < 3600000, "Preview expired.");
+  };
+  checkTime();
   await approval(read, p);
   check(isDeepStrictEqual(await inspect(p, read, proof, request), proof), "Preview drifted.");
   if (!app) return;
@@ -147,7 +180,7 @@ export async function stage(p, proof, read, app, request = fetch, clock = Date.n
       const pin = await app("actions/variables/" + name);
       check(pin.name === name && pin.value === value, "Unexpected setting " + name);
     }
-    safeTime(clock());
+    checkTime();
   };
   await verify(p.production, p.production, p.receiver);
   if (p.production !== p.next) {

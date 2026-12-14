@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
-import { github, inspect, plan, stage } from "../scripts/stage-revisions.mjs";
+import { github, inspect, plan, stage, historyDigest } from "../scripts/stage-revisions.mjs";
 
 const file = name => readFileSync(new URL("../" + name, import.meta.url), "utf8").replaceAll("\r", "");
 const repo = "CrunchyBrunch/lionlog";
@@ -27,7 +27,9 @@ const tree = "d".repeat(40);
 async function fixture(options = {}) {
   const target = plan({ ...env, ...options });
   const state = "e".repeat(40);
-  const inputs = { promotion: 90, state, marker: createHash("sha256").update("marker").digest("hex") };
+  const runs = [{ ...ok, id: 90 }, { ...ok, id: 73 }];
+  const history = historyDigest(runs.map(({ id, run_attempt, conclusion }) => ({ id, run_attempt, conclusion })));
+  const inputs = { promotion: 90, state, history, previewAt: now, marker: createHash("sha256").update("marker").digest("hex") };
   const ci = { id: 40, ...ok, workflow_id: 346680782, path: ".github/workflows/ci.yml", head_sha: main,
     head_branch: "main", event: "push", head_commit: { tree_id: tree }, repository: { id: 1346360244 } };
   const vars = { [r]: target.receiver, [p]: production, LIONLOG_PRODUCTION_REF: env.PRODUCTION_REF,
@@ -44,7 +46,7 @@ async function fixture(options = {}) {
     ["actions/workflows/346680782/runs?event=push&branch=main&head_sha=" + main]: { total_count: 1, workflow_runs: [ci] },
     "actions/runs/40/attempts/1/jobs?per_page=100": { total_count: 1, jobs: [{ ...ok, name: "verify", head_sha: main, run_id: 40 }] },
     ["git/commits/" + main]: { sha: main, tree: { sha: tree } },
-    "actions/workflows/347992874/runs?per_page=1": { workflow_runs: [{ ...ok, id: 90 }] },
+    "actions/workflows/347992874/runs?per_page=100&page=1": { total_count: 2, workflow_runs: runs },
     "actions/runs/100/approvals": [structuredClone(owner)],
   };
   const writes = [];
@@ -112,7 +114,10 @@ test("bad authority, stale preview, drift, unprotected ref, activity and failed 
     f => f.data["git/ref/heads/main"].object.sha = receiver,
     f => f.data["git/ref/heads/" + branch].object.sha = main,
     f => f.data["git/ref/heads/lionlog-publication-state"].object.sha = main,
-    f => f.data["actions/workflows/347992874/runs?per_page=1"].workflow_runs[0].id++,
+    f => f.data["actions/workflows/347992874/runs?per_page=100&page=1"].workflow_runs[0].id++,
+    f => f.data["actions/workflows/347992874/runs?per_page=100&page=1"].workflow_runs[1].run_attempt++,
+    f => f.data["actions/workflows/347992874/runs?per_page=100&page=1"].total_count++,
+    f => f.proof.previewAt -= 3600000,
     f => f.data["compare/" + production + "..." + main + "?per_page=1"].status = "diverged",
     f => f.ci.run_attempt++, f => f.ci.conclusion = "failure", f => f.ci.head_commit.tree_id = receiver,
     f => f.data["actions/runs/40/attempts/1/jobs?per_page=100"].jobs[0].name = "skip",
@@ -162,8 +167,8 @@ function monitor(scope = "release") {
   const jobs = [{ ...job, name: "preview" }, { ...job, name,
     steps: [{ ...ok, name: "Advance pins and verify readback" }] }];
   const data = {
-    "actions/workflows/stage-revisions.yml/runs?event=workflow_dispatch&branch=main&status=success&per_page=1":
-      { total_count: 1, workflow_runs: [{ id: 100, updated_at }] },
+    "actions/workflows/stage-revisions.yml/runs?event=workflow_dispatch&branch=main&per_page=1":
+      { total_count: 1, workflow_runs: [{ ...ok, id: 100, updated_at }] },
     "actions/runs/100": run, "actions/runs/100/approvals": [structuredClone(owner)],
     "actions/runs/100/attempts/1/jobs?per_page=100": { total_count: 2, jobs },
     "git/ref/heads/main": ref("main", main), ["git/ref/heads/" + branch]: ref(branch, next),
@@ -217,4 +222,22 @@ test("untrusted staging runs, missing approvals, drift or uncertain monitor writ
   assert.throws(() => f.sync(now + 3600000), /Staging evidence invalid/);
   f.props.setProperties = () => {};
   assert.throws(() => f.sync(), /Staging evidence invalid/);
+});
+
+test("a prior confirmed stage cannot mask a newer failed, pending or repeated attempt", () => {
+  const f = monitor();
+  assert.equal(f.sync(), 100);
+  const latest = Object.values(f.data).find(row => row.workflow_runs).workflow_runs[0];
+  latest.id++;
+  latest.status = "waiting";
+  latest.conclusion = null;
+  assert.equal(f.sync(), null);
+  latest.status = "completed";
+  latest.conclusion = "failure";
+  assert.throws(() => f.sync(), /Staging evidence invalid/);
+  latest.id--;
+  latest.conclusion = "success";
+  latest.run_attempt++;
+  assert.throws(() => f.sync(), /Staging evidence invalid/);
+  assert.equal(f.writes.length, 1);
 });

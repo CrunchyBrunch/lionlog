@@ -8,18 +8,26 @@ function syncLionLogRevisions(now, day, token, props, environment) {
   const receipt = 'LIONLOG_MONITOR_LAST_STAGE';
   const branch = 'production/daily-menus';
   valid(/^[1-9]\d*$/.test(environment) && props.getProperty('LIONLOG_MONITOR_PRODUCTION_BRANCH') === branch);
-  const listing = api('actions/workflows/stage-revisions.yml/runs?event=workflow_dispatch&branch=main&status=success&per_page=1');
+  const listing = api('actions/workflows/stage-revisions.yml/runs?event=workflow_dispatch&branch=main&per_page=1');
   valid(Number.isSafeInteger(listing.total_count) && listing.total_count >= 0
     && Array.isArray(listing.workflow_runs) && listing.workflow_runs.length === Math.min(1, listing.total_count));
-  if (!listing.total_count) return null;
+  if (!listing.total_count) {
+    valid(!props.getProperty(receipt));
+    return null;
+  }
   const item = listing.workflow_runs[0];
   valid(llMonitorPositive(item.id) && Number.isFinite(Date.parse(item.updated_at)));
   const prior = JSON.parse(props.getProperty(receipt) || 'null');
+  // Never let a previous success conceal a newer failed or uncertain write.
+  valid(!prior || (llMonitorPositive(prior.run) && prior.run <= item.id));
+  valid(item.run_attempt === 1);
+  if (['requested', 'pending', 'waiting', 'queued', 'in_progress'].includes(item.status)) return null;
+  valid(item.status === 'completed' && item.conclusion === 'success');
   if (prior && prior.run === item.id) {
     valid(prior.nextReceiver === props.getProperty(receiver) && prior.nextProduction === props.getProperty(production));
     return prior.run;
   }
-  if (dayOf(Date.parse(item.updated_at)) !== day) return null;
+  valid(dayOf(Date.parse(item.updated_at)) === day);
   const path = 'actions/runs/' + item.id;
   const run = api(path);
   valid(run.id === item.id && run.repository?.id === 1346360244 && run.repository.full_name === LL_MONITOR_REPO

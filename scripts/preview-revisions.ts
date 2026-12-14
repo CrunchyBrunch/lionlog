@@ -1,7 +1,7 @@
 import { appendFile, readFile } from "node:fs/promises";
 import { collectPagesAttemptHistory } from "./collect-pages-attempt-history.ts";
-import { loadPublicationCheckpoint } from "./publication-checkpoint.ts";
-import { inspect, github, plan } from "./stage-revisions.mjs";
+import { assertCheckpointRunBoundary, loadPublicationCheckpoint } from "./publication-checkpoint.ts";
+import { inspect, github, plan, promotionHistory, historyDigest } from "./stage-revisions.mjs";
 
 const env = process.env;
 const target = plan(env);
@@ -17,11 +17,15 @@ const later = await collectPagesAttemptHistory({
 });
 if (later.length) throw new Error("Reconcile all promotions after the signed checkpoint before staging.");
 
+const read = github(token);
+const runs = await promotionHistory(read);
+assertCheckpointRunBoundary(checkpoint, runs);
 const predecessor = {
+  history: historyDigest(runs), previewAt: Date.now(),
   state: commitSha, promotion: checkpoint.boundary.runId,
   marker: JSON.parse(manifestBytes.toString()).marker.sha256,
 };
-const proof = await inspect(target, github(token), predecessor);
+const proof = await inspect(target, read, predecessor);
 await appendFile(env.GITHUB_OUTPUT!, [
   "receiver=" + target.receiver, "production=" + target.production,
   "proof=" + JSON.stringify(proof), "",
