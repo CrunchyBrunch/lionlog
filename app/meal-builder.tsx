@@ -412,7 +412,7 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
           </div>
           {isLoading || !contextReady ? (
             <span className="item-count">Loading</span>
-          ) : displayMenu.source.mode !== "unavailable" && (
+          ) : !pickup && displayMenu.source.mode !== "unavailable" && (
             <span className="item-count">{displayedItems.length} {displayedItems.length === 1 ? "food" : "foods"}</span>
           )}
         </div>

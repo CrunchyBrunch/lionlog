@@ -212,7 +212,7 @@ test("React-controlled historical date and target-wide offline reload use only v
           assert.match(String(await evaluatePage('document.querySelector(".ticket-line small").textContent')), /Locked/);
           await click(".accept");
           assert.match(String(await evaluatePage('document.querySelector(".ticket").textContent')), /Nothing is logged as eaten/);
-          assert.equal(await evaluatePage('document.querySelector(".tray-button, .tools, .food-row") === null'), true);
+          assert.equal(await evaluatePage('document.querySelector(".tray-button, .tools, .food-row, .item-count") === null'), true);
           assert.equal(await evaluatePage('document.querySelector(".ticket details").open'), false);
           await click(".ticket summary");
           assert.match(String(await evaluatePage('document.querySelector(".ticket .comparison").innerText')), /600/);

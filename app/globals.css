@@ -440,7 +440,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .menu-heading-row .updated { margin-top: 0; }
 .ticket { scroll-margin-top: 55px; }
 .ticket { padding-bottom: 14px; border-bottom: 2px solid var(--navy); }
-.ticket:has(+ .tools) { border-bottom: 0; }
+.ticket:not(:has(.ticket-line)) { border-bottom: 0; }
 .ticket button, .caution button, .empty-state button { min-height: 44px; min-width: 44px; }
 .ticket-head h2, #foods {
   font: 2rem/1.14 Georgia, serif;
