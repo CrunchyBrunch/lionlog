@@ -28,7 +28,7 @@ export function usePreference(key: string) {
 }
 
 
-export function usePlate(menu: Menu, sample: boolean, stations: ReadonlyMap<string, string>) {
+export function usePlate(menu: Menu, sample: boolean, stations: ReadonlyMap<string, string>, historical: boolean) {
   const [undo, setUndo] = useState<{ key: string; draft: Draft } | null>(null);
   const [status, setStatus] = useState({ key: "", message: "" });
   const source = sample ? "sample" : "live";
@@ -46,10 +46,10 @@ export function usePlate(menu: Menu, sample: boolean, stations: ReadonlyMap<stri
     const request = { menu, stations, goals, ...rules, locks: stored?.locks ?? {} };
     // A prior unedited alternative may no longer be eligible after switching stations.
     const draft = stored && (stored.edited || stored.pickup || Object.keys(stored.locks).length ||
-      (!rules.invalid && Object.keys(stored.portions).length > 0 && menu.items.every(item => !stored.portions[item.id] || eligible(item, request)))) ? stored : null;
-    const suggestions = rules.invalid ? [] : rankPlates(request);
+      (!historical && !rules.invalid && Object.keys(stored.portions).length > 0 && menu.items.every(item => !stored.portions[item.id] || eligible(item, request)))) ? stored : null;
+    const suggestions = historical || rules.invalid ? [] : rankPlates(request);
     return { goals, request, draft, changed: !!saved && !stored, suggestions };
-  }, [targets, filters, saved, legacy, menu, stations]);
+  }, [targets, filters, saved, legacy, menu, stations, historical]);
 
   const current: Draft = draft ?? { portions: suggestions[0] ?? {}, locks: {}, pickup: false, edited: false };
   const { portions, locks, pickup } = current;
@@ -68,7 +68,7 @@ export function usePlate(menu: Menu, sample: boolean, stations: ReadonlyMap<stri
     setStatus({ key, message });
   }
   function change(item: MenuItem, amount: number) {
-    if (locks[item.id] || isNotice(item.food.name)) return;
+    if (locks[item.id] || (amount !== 0 && isNotice(item.food.name))) return;
     const next = { ...portions };
     if (amount === 0) delete next[item.id];
     else {
@@ -92,7 +92,7 @@ export function usePlate(menu: Menu, sample: boolean, stations: ReadonlyMap<stri
     setFilters(JSON.stringify({ diet, excluded }));
   }
   function swaps(item: MenuItem) {
-    if (request.invalid || locks[item.id] || lines.some(other => other !== item && !eligible(other, request))) return [];
+    if (historical || request.invalid || locks[item.id] || lines.some(other => other !== item && !eligible(other, request))) return [];
     return menu.items.filter(other => eligible(other, request) && !portions[other.id]
       && role(other) !== "other" && role(other) === role(item) && other.food.name !== item.food.name && !lines.some(line => line !== item && sameFood(line, other)))
       .map(other => {
@@ -104,7 +104,7 @@ export function usePlate(menu: Menu, sample: boolean, stations: ReadonlyMap<stri
       }).sort((a, b) => a.score - b.score);
   }
   return {
-    menu, request, key, lines, portions, totals, goals, locks, pickup, alternate, changed,
+    menu, request, key, historical, lines, portions, totals, goals, locks, pickup, alternate, changed,
     notice: status.key === key ? status.message : "",
     edited: current.edited, mismatch, lockedConflict, lock, change, saveGoals, swaps,
     storageError: draftError || goalError || filterError,

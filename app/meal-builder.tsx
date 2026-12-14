@@ -7,7 +7,7 @@ import { findFoods, type Sort } from "../domain/plate.ts";
 import { defaultPeriod, resumePeriod, plateKey, readPreference, savePreference } from "../application/plate-storage.ts";
 import { FoodRow, PlateTray } from "./plate.tsx";
 import { usePlate, usePreference } from "../application/use-plate.ts";
-import { readScope, resolveStations, stationGroup, type Scope } from "../domain/stations.ts";
+import { readScope, resolveStations, stationGroup, stationLabel, type Scope } from "../domain/stations.ts";
 import type { DiningHall, DiningVenue, MealPeriod, Menu, MenuSelection } from "../domain/dining.ts";
 
 export interface MealBuilderInitialData {
@@ -36,8 +36,8 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
   const menuRequestId = useRef(0);
   const contextRequestId = useRef(0);
   const revalidationQueue = useRef<ReturnType<typeof createCoalescedRevalidation> | null>(null);
-  const [temporaryScope, setTemporaryScope] = useState<Scope>("all");
-  const [periodExplicit, setPeriodExplicit] = useState(false);
+  const [temporaryScope, setTemporaryScope] = useState<Scope | null>(null);
+  const [overridePeriod, setOverridePeriod] = useState<string>();
   const [resume, setResume] = useState<string>();
   const [selection, setSelection] = useState<MenuSelection>({ menu: initial.menu, venues: initial.venues });
   const [isLoading, setIsLoading] = useState(false);
@@ -84,13 +84,13 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
   const [savedScope, saveScope, scopeError, retryScope] = usePreference(
     dataMode + ".stations." + hallId + (isSample ? "." + serviceDate : ""));
   // Historical browsing has its own temporary filter. Never overwrite today's hall preferences.
-  const historical = serviceDate !== today;
-  const scope = useMemo(() => historical ? temporaryScope : readScope(savedScope), [historical, temporaryScope, savedScope]);
+  const historical = serviceDate < today;
+  const scope = useMemo(() => historical && temporaryScope !== null ? temporaryScope : readScope(savedScope), [historical, temporaryScope, savedScope]);
   const { allowed, groups, missing, selected } = useMemo(() => resolveStations(venues, scope), [venues, scope]);
   const pickupNames = new Map(venues.map(venue => [venue.id, stationGroup(venue)]));
   const displayedItems = findFoods(displayMenu.items.filter(item => allowed.has(item.venueId)), search, sort);
-  const plate = usePlate(displayMenu, isSample, allowed);
-  const stationSummary = scope === "all" ? "All stations" : selected.length ? selected.join(" · ") : "Choose stations";
+  const plate = usePlate(displayMenu, isSample, allowed, historical);
+  const stationSummary = scope === "all" ? "All stations" : selected.length ? selected.map(stationLabel).join(" · ") : "Choose stations";
 
   function changeScope(next: Scope) {
     if (historical) setTemporaryScope(next);
@@ -107,7 +107,7 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
       setHallId(hall.id);
       const active = defaultPeriod(hall.timeZone);
       const override = readPreference("context." + hall.id)?.split("|");
-      const manual = override?.[0] === day ? override[1] : undefined;
+      const manual = override?.[0] === day && (override[3] === active || override[2] !== day) ? override[1] : undefined;
       const date = override?.[0] === day && /^\d{4}-\d{2}-\d{2}$/.test(override[2]) ? override[2] : day;
       dateExplicitRef.current = date !== day;
       setDateExplicit(dateExplicitRef.current);
@@ -116,7 +116,7 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
         resumePeriod(readPreference("live.draft." + hall.id + "." + p.id), day, hall.id, [p]))?.id
         ?? resumePeriod(pending, day, hall.id, initial.periods);
       if (!preferred && earlier && earlier !== active) setResume(earlier);
-      setPeriodExplicit(!!preferred);
+      setOverridePeriod(preferred ? active : undefined);
       setPeriodId(preferred ?? active);
       setServiceDate(date);
       setActivated(true);
@@ -126,7 +126,7 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
 
   function chooseDate(value: string, explicit: boolean) {
     if (!value) return;
-    if (!isSample) savePreference("context." + hallId, explicit ? [today, periodId, value].join("|") : null);
+    if (!isSample) savePreference("context." + hallId, explicit ? [today, periodId, value, defaultPeriod(hallTimeZone)].join("|") : null);
     dateExplicitRef.current = explicit;
     setDateExplicit(explicit);
     if (value === serviceDate) return;
@@ -135,14 +135,14 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
     setError(null);
     setServiceDate(value);
     setSearch("");
-    setTemporaryScope("all");
+    setTemporaryScope(null);
   }
 
   useEffect(() => {
     const next = activeServiceDate(serviceDate, dateExplicitRef.current, hallTimeZone);
     if (next !== serviceDate) {
       setSearch("");
-      setTemporaryScope("all");
+      setTemporaryScope(null);
       setServiceDate(next);
     }
   }, [hallTimeZone, serviceDate]);
@@ -158,7 +158,7 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
         setError(null);
         const next = activeServiceDate(serviceDate, dateExplicitRef.current, hallTimeZone);
         if (next !== serviceDate) {
-          setTemporaryScope("all");
+          setTemporaryScope(null);
           setServiceDate(next);
         }
         setReloadRevision((current) => current + 1);
@@ -169,21 +169,21 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
       if (!dateExplicitRef.current && dataMode === "live") {
         const nextPeriod = defaultPeriod(hallTimeZone);
         const newDay = activeServiceDate(serviceDate, false, hallTimeZone) !== serviceDate;
-        if (newDay) setPeriodExplicit(false);
-        if (newDay || (!periodExplicit && nextPeriod !== periodId)) {
+        if (newDay) setOverridePeriod(undefined);
+        if (newDay || (overridePeriod !== nextPeriod && nextPeriod !== periodId)) {
           if (!newDay && plate.edited && plate.lines.length) setResume(nextPeriod);
           else { setPeriodId(nextPeriod); setResume(undefined); }
         }
       }
       setDisplayRevision((current) => current + 1);
       if (contextReady && selection.menu.source.mode !== "unavailable"
-        && menuForDisplay(selection.menu).source.mode === "unavailable") setTemporaryScope("all");
+        && menuForDisplay(selection.menu).source.mode === "unavailable") setTemporaryScope(null);
       const nextDate = activeServiceDate(serviceDate, dateExplicitRef.current, hallTimeZone);
       if (nextDate !== serviceDate) {
         menuRequestId.current += 1;
         setIsLoading(true);
         setError(null);
-        setTemporaryScope("all");
+        setTemporaryScope(null);
         setServiceDate(nextDate);
         return;
       }
@@ -203,7 +203,7 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
       if (revalidationQueue.current === queue) revalidationQueue.current = null;
       queue.dispose();
     };
-  }, [activated, contextReady, dataMode, dateExplicit, hallTimeZone, selection.menu, serviceDate, periodExplicit, periodId, plate.edited, plate.lines.length]);
+  }, [activated, contextReady, dataMode, dateExplicit, hallTimeZone, selection.menu, serviceDate, overridePeriod, periodId, plate.edited, plate.lines.length]);
 
   useEffect(() => {
     if (!activated || dataMode !== "live") return;
@@ -211,7 +211,7 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
     const deadline = window.setTimeout(() => {
       setDisplayRevision((current) => current + 1);
       if (contextReady && selection.menu.source.mode !== "unavailable"
-        && menuForDisplay(selection.menu).source.mode === "unavailable") setTemporaryScope("all");
+        && menuForDisplay(selection.menu).source.mode === "unavailable") setTemporaryScope(null);
       revalidationQueue.current?.request();
     }, displayMenuDelay);
     return () => window.clearTimeout(deadline);
@@ -249,8 +249,8 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
     dateExplicitRef.current = false;
     setDateExplicit(false);
     setResume(undefined);
-    setPeriodExplicit(false);
-    setTemporaryScope("all");
+    setOverridePeriod(undefined);
+    setTemporaryScope(null);
     const browser = nextMode === "live" ? liveMenuBrowser : sampleMenuBrowser;
     try {
       const context = await browser.loadContext();
@@ -275,7 +275,7 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
     if (nextHallId === hallId) return;
     if (!isSample) {
       savePreference("hall", nextHallId);
-      savePreference("context." + nextHallId, periodExplicit || dateExplicit ? [today, periodId, serviceDate].join("|") : null);
+      savePreference("context." + nextHallId, overridePeriod || dateExplicit ? [today, periodId, serviceDate, defaultPeriod(hallTimeZone)].join("|") : null);
     }
     setSearch("");
     menuRequestId.current += 1;
@@ -283,7 +283,7 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
     setError(null);
     setHallId(nextHallId);
     setResume(undefined);
-    setTemporaryScope("all");
+    setTemporaryScope(null);
     const hall = hallById.get(nextHallId);
     if (hall) setServiceDate((current) => activeServiceDate(current, dateExplicitRef.current, hall.timeZone));
   }
@@ -295,15 +295,15 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
 
   function choosePeriod(next: string) {
     if (next === periodId) return;
-    if (!isSample) savePreference("context." + hallId, [today, next, serviceDate].join("|"));
-    setPeriodExplicit(true);
+    if (!isSample) savePreference("context." + hallId, [today, next, serviceDate, defaultPeriod(hallTimeZone)].join("|"));
+    setOverridePeriod(defaultPeriod(hallTimeZone));
     setResume(undefined);
     setSearch("");
     menuRequestId.current += 1;
     setIsLoading(true);
     setError(null);
     setPeriodId(next);
-    setTemporaryScope("all");
+    setTemporaryScope(null);
   }
 
   return (
@@ -382,7 +382,7 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
                       checked={selected}
                       onChange={() => toggleVenue(name)}
                     />
-                    <span>{name}</span>
+                    <span>{stationLabel(name)}</span>
                     <small>{count} {count === 1 ? "food" : "foods"}</small>
                   </label>
                 );
@@ -392,10 +392,11 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
         </details>
       </details>
       {scopeError && <p role="alert">Station changes only in memory. <button onClick={retryScope}>Retry saving</button></p>}
-      {!!missing.length && !!venues.length && <p className="caution">Missing here: {missing.join(", ")}. {selected.length ? "Using only remaining choices." : "Choose an available station above."}</p>}
+      {!!missing.length && !!venues.length && <p className="caution">Missing here: {missing.map(stationLabel).join(", ")}. {selected.length ? "Using only remaining choices." : "Choose an available station above."}</p>}
       {resume && <p className="caution">You have another meal to review. <button onClick={() => choosePeriod(resume)}>Open {resume}</button>
-        <button onClick={() => setResume(undefined)}>Stay here</button></p>}
+        <button onClick={() => { setOverridePeriod(defaultPeriod(hallTimeZone)); setResume(undefined); }}>Stay here</button></p>}
 
+      {historical && <p className="caution">Past menu · Browse for reference. Suggestions and pickup are paused.</p>}
       <section className="menu-section" aria-labelledby="menu-heading" aria-busy={isLoading}>
         <div className="section-heading menu-heading-row">
           <div>

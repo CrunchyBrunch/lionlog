@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { MenuItem } from "../domain/dining.ts";
 import { macros, plateTotals, validPortion, type Goals, type Macro } from "../domain/plate.ts";
 import type { Plate } from "../application/use-plate.ts";
+import { stationLabel } from "../domain/stations.ts";
 import { isNotice } from "../domain/recommendation.ts";
 
 const names = { calories: "Calories", proteinG: "Protein", carbsG: "Carbs", fatG: "Fat" };
@@ -118,9 +119,9 @@ export function PlateTray({ plate, context, sample, stale, stations, categories,
   const item = plate.lines.find(line => line.id === itemId);
   const count = plate.lines.length;
   const targeted = Object.keys(plate.goals).length > 0;
-  const pickup = plate.pickup && !stale && !plate.mismatch.length && !plate.request.invalid;
+  const pickup = plate.pickup && !plate.historical && !stale && !plate.mismatch.length && !plate.request.invalid;
   const swaps = panel === "swap" && item ? plate.swaps(item) : [];
-  const canConfirm = !stale && !plate.request.invalid && !plate.mismatch.length;
+  const canConfirm = !plate.historical && !stale && !plate.request.invalid && !plate.mismatch.length;
   const opening = (line: MenuItem) => { setItemId(line.id); setPanel("item"); };
   const groups = new Map<string, MenuItem[]>();
   for (const line of plate.lines) {
@@ -173,13 +174,13 @@ export function PlateTray({ plate, context, sample, stale, stations, categories,
           </div>
         </> : <>
           {[...groups].map(([name, foods]) => <div key={name}>
-            {(pickup || groups.size > 1) && <h3 className="station-title">{name}</h3>}
+            {(pickup || groups.size > 1) && <h3 className="station-title">{stationLabel(name)}</h3>}
             {foods.map(line => {
               const serving = line.food.servings[0], n = plate.portions[line.id];
               return <button className="ticket-line" key={line.id} onClick={() => opening(line)}>
                 <Quantity label={serving.displayLabel} amount={n} />
                 <span><strong>{line.food.name}</strong><small>
-                  {plate.locks[line.id] && "Locked · "}{groups.size === 1 && !pickup && (name === "South Side Buffet" ? categories.get(line.venueId)?.replace(/^SOUTH SIDE BUFFET /i, "").toLowerCase() : name) + " · "}
+                  {plate.locks[line.id] && "Locked · "}{groups.size === 1 && !pickup && (name === "South Side Buffet" ? categories.get(line.venueId)?.replace(/^SOUTH SIDE BUFFET /i, "").toLowerCase() : stationLabel(name)) + " · "}
                   {serving.nutrition.calories === null ? "—" : Math.round(n * serving.nutrition.calories * 100) / 100} cal
                   {" · "}{serving.nutrition.proteinG === null ? "—" : Math.round(n * serving.nutrition.proteinG * 100) / 100}g protein
                 </small></span><span aria-hidden="true">›</span>
@@ -190,7 +191,7 @@ export function PlateTray({ plate, context, sample, stale, stations, categories,
           {largeMiss && !pickup && <p className="caution">This plate misses at least one target by more than 20% or exceeds a zero target. Your targets haven’t changed.</p>}
           {pickup ? <p className="fine">Check availability at the counter. Nothing is logged as eaten.</p> :
             <div className="ticket-actions">
-              {targeted && !stale && (plate.alternate ? <button onClick={another}>Try another</button>
+              {targeted && !plate.historical && !stale && (plate.alternate ? <button onClick={another}>Try another</button>
                 : <p className="fine">{plate.lockedConflict ? "Review locked foods before trying another." : "No different plate found within your choices."}</p>)}
               <button onClick={showMenu}>+ Add food</button>
               {targeted && <details><summary>Why this plate?</summary>
@@ -219,7 +220,7 @@ export function PlateTray({ plate, context, sample, stale, stations, categories,
         {panel === "goals" ? <GoalEditor plate={plate} done={() => fromTray ? setPanel("plate") : dismiss()} />
         : panel === "preview" && plate.alternate ? <>
           {plate.menu.items.filter(line => plate.alternate![line.id]).map(line =>
-            <p className="fine" key={line.id}>{plate.alternate![line.id]} × {line.food.servings[0].displayLabel} · {line.food.name} · {stations.get(line.venueId)}{plate.locks[line.id] && " · Locked"}</p>)}
+            <p className="fine" key={line.id}>{plate.alternate![line.id]} × {line.food.servings[0].displayLabel} · {line.food.name} · {stationLabel(stations.get(line.venueId) ?? "")}{plate.locks[line.id] && " · Locked"}</p>)}
           <Comparison totals={plateTotals(plate.menu.items, plate.alternate)} goals={plate.goals} />
           <button className="primary" onClick={() => { plate.replace(plate.alternate!, "New suggestion", false); dismiss(); }}>Replace unlocked foods</button>
           <button onClick={dismiss}>Keep my plate</button>
@@ -228,7 +229,7 @@ export function PlateTray({ plate, context, sample, stale, stations, categories,
           {!swaps.length && <p className="fine">No eligible swap here. Try another station or edit your plate.</p>}
           {swaps.map(({other, totals, next}) => <button key={other.id} className="swap-option"
             onClick={() => { plate.replace(next, "Swapped for " + other.food.name, true); dismiss(); }}>
-            {other.food.name} · {other.food.servings[0].displayLabel} · {stations.get(other.venueId)}
+            {other.food.name} · {other.food.servings[0].displayLabel} · {stationLabel(stations.get(other.venueId) ?? "")}
             <Comparison totals={totals} goals={plate.goals} />
           </button>)}
         </> : (
@@ -247,9 +248,9 @@ export function PlateTray({ plate, context, sample, stale, stations, categories,
               return (
                 <div className="plate-line" key={item.id}>
                   <div><h3>{item.food.name}</h3><p>{n} × {serving.displayLabel}</p></div>
-                  <button aria-pressed={!!plate.locks[item.id]} onClick={() => plate.lock(item)}>{plate.locks[item.id] ? "Unlock" : "Lock"}</button>
+                  <button aria-label={(plate.locks[item.id] ? "Unlock " : "Lock ") + item.food.name} aria-pressed={!!plate.locks[item.id]} onClick={() => plate.lock(item)}>{plate.locks[item.id] ? "Unlock" : "Lock"}</button>
                   {!plate.locks[item.id] && <>
-                  {!stale && <button onClick={() => { setItemId(item.id); setPanel("swap"); }}>Swap</button>}
+                  {!stale && !plate.historical && <button aria-label={"Swap " + item.food.name} onClick={() => { setItemId(item.id); setPanel("swap"); }}>Swap</button>}
                   <div className="stepper">
                     <button aria-label={"Decrease " + item.food.name} disabled={!validPortion(item, n - step)}
                       onClick={() => plate.change(item, n - step)}>−</button>

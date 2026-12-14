@@ -8,7 +8,12 @@ export function stationGroup(venue: DiningVenue) {
   if (venue.hallId === "psu:campus:13" && /^SOUTH SIDE BUFFET (ENTREES|SIDES|BAKERY|DESSERTS)$/i.test(label)) {
     return "South Side Buffet";
   }
-  return label;
+  // The suffix is presentation only. Identical labels are not proof of co-location.
+  return venue.id + "\n" + label;
+}
+
+export function stationLabel(key: string) {
+  return key.slice(key.indexOf("\n") + 1);
 }
 
 export function resolveStations(venues: readonly DiningVenue[], scope: Scope) {

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { rankPlates, eligible, isNotice, optionsFor, targetError, type MealRequest } from "../domain/recommendation.ts";
 import { plateTotals, type Goals } from "../domain/plate.ts";
-import { readScope, resolveStations } from "../domain/stations.ts";
+import { readScope, resolveStations, stationGroup } from "../domain/stations.ts";
 import { restoreDraft, restoreFilters, restoreGoals, plateKey, serializeDraft } from "../application/plate-storage.ts";
 import { menuForDisplay } from "../application/service-date.ts";
 import type { MenuItem, Menu } from "../domain/dining.ts";
@@ -46,7 +46,7 @@ test("station choices fail closed and retain surviving categories without guessi
   for (const raw of ["bad", "[]", '["missing"]', "[3]"]) {
     assert.deepEqual(rankPlates({ ...request, stations: resolveStations(venues, readScope(raw)).allowed }), []);
   }
-  const partial = resolveStations(venues.slice(2), [...buffet, "Grill"]);
+  const partial = resolveStations(venues.slice(2), [...buffet, stationGroup(venues[2])]);
   assert.deepEqual(partial.missing, buffet);
   assert.deepEqual([...partial.allowed.keys()], ["c"]);
   assert.equal(resolveStations(venues.map(v => ({ ...v, hallId: "other" })), buffet).allowed.size, 0);
@@ -110,4 +110,14 @@ test("a validated rollback restores the previous draft without importing its foo
   const b = serializeDraft(a, plateKey(next), { ...draft, portions: { [potato.id]: 1 }, locks: {} });
   assert.deepEqual(restoreDraft(b, menu), draft);
   assert.deepEqual(restoreDraft(b, next)?.portions, { [potato.id]: 1 });
+});
+
+test("two stations with identical cleaned labels stay independently selectable", () => {
+  const grill = venues[2];
+  const similar = { ...grill, id: "second", displayName: "Grill (0)" };
+  const saved = JSON.stringify([stationGroup(grill)]);
+  const selection = resolveStations([grill, similar], readScope(saved));
+  assert.equal(selection.groups.size, 2);
+  assert.deepEqual([...selection.allowed.keys()], [grill.id]);
+  assert.equal(resolveStations([similar], readScope(saved)).allowed.size, 0);
 });

@@ -272,6 +272,15 @@ test("React-controlled historical date and target-wide offline reload use only v
           await waitForState((state) => (state as { itemNames?: unknown[] }).itemNames?.length === itemNames.length);
           assert.deepEqual(await evaluatePage(`([...document.querySelectorAll(".venue-option span")].map((node) => node.textContent))`),
             snapshot.stations.map((station) => station.displayName));
+          // Historical dates must inherit a saved limit even if that venue is absent.
+          await evaluatePage(`localStorage.setItem("lionlog.v4.live.stations.psu:campus:11", JSON.stringify(["Missing station"]));
+            window.dispatchEvent(new Event("storage"))`);
+          await waitForState(state => (state as { itemNames?: string[] }).itemNames?.length === 0);
+          assert.match(String(await evaluatePage("document.body.innerText")), /Missing station/);
+          assert.equal(await evaluatePage('document.querySelectorAll(".ticket-line, .accept").length'), 0);
+          await evaluatePage(`localStorage.removeItem("lionlog.v4.live.stations.psu:campus:11");
+            window.dispatchEvent(new Event("storage"))`);
+          await waitForState(state => (state as { itemNames?: string[] }).itemNames?.length === itemNames.length);
           await evaluatePage(`document.querySelector(".venue-option input").click()`);
           await waitForState((state) => (state as { itemNames?: unknown[] }).itemNames?.length === snapshot.stations[0].items.length);
           assert.equal(await evaluatePage(`document.querySelector(".venue-picker summary span").textContent`), "1 of 2 selected");
