@@ -179,11 +179,16 @@ test("React-controlled historical date and target-wide offline reload use only v
           await waitForState((state) => (state as { samplePressed?: boolean; itemNames?: unknown[] }).samplePressed === true
             && (state as { itemNames?: unknown[] }).itemNames!.length > 0);
           const click = (selector: string) => evaluatePage(`document.querySelector(${JSON.stringify(selector)}).click()`);
+          assert.equal(await evaluatePage('document.querySelector(".tray") === null'), true);
           await click(".food-copy button");
           assert.ok(await evaluatePage('document.querySelector("dialog[open]").innerText.includes("Carbs")'));
           await click("dialog .primary");
           await click(".tray-button");
           await click(".plate-actions button");
+          assert.equal(await evaluatePage('document.querySelector(".goals details").open'), false);
+          await click(".goals summary");
+          assert.ok(await evaluatePage('document.querySelector(".goals select").getBoundingClientRect().width > 0'));
+          await click(".goals summary");
           await evaluatePage('document.querySelector("input[name=calories]").value = "600"');
           await click(".goals .primary");
           await click(".stepper button:last-child");
@@ -198,6 +203,7 @@ test("React-controlled historical date and target-wide offline reload use only v
           assert.match(String(await evaluatePage('document.querySelector(".ticket-head").textContent')), /Suggested dinner/);
           const originalFood = await evaluatePage('document.querySelector(".ticket-line strong").textContent');
           await click(".ticket-line");
+          assert.equal(await evaluatePage('document.querySelector(".plate-actions") === null'), true);
           await click(".plate-line button[aria-pressed]");
           await click(".close");
           await click(".ticket-actions button");
@@ -206,7 +212,12 @@ test("React-controlled historical date and target-wide offline reload use only v
           assert.match(String(await evaluatePage('document.querySelector(".ticket-line small").textContent')), /Locked/);
           await click(".accept");
           assert.match(String(await evaluatePage('document.querySelector(".ticket").textContent')), /Nothing is logged as eaten/);
+          assert.equal(await evaluatePage('document.querySelector(".tray-button, .tools, .food-row, .item-count") === null'), true);
+          assert.equal(await evaluatePage('document.querySelector(".ticket details").open'), false);
+          await click(".ticket summary");
+          assert.match(String(await evaluatePage('document.querySelector(".ticket .comparison").innerText')), /600/);
           await click(".accept");
+          assert.ok(await evaluatePage('document.querySelector(".food-row").getBoundingClientRect().width > 0'));
           await evaluatePage(`document.querySelector(".venue-picker summary").click()`);
           assert.equal(await evaluatePage(`(() => {
             const shell = document.querySelector(".site-shell");

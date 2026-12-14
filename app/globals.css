@@ -438,8 +438,9 @@ body:has(dialog[open]) { overflow: hidden; }
 .menu-section { margin-top: 0; }
 .menu-heading-row { padding-block: 12px 6px; align-items: center; }
 .menu-heading-row .updated { margin-top: 0; }
-.ticket, #foods { scroll-margin-top: 55px; }
+.ticket { scroll-margin-top: 55px; }
 .ticket { padding-bottom: 14px; border-bottom: 2px solid var(--navy); }
+.ticket:not(:has(.ticket-line)) { border-bottom: 0; }
 .ticket button, .caution button, .empty-state button { min-height: 44px; min-width: 44px; }
 .ticket-head h2, #foods {
   font: 2rem/1.14 Georgia, serif;
