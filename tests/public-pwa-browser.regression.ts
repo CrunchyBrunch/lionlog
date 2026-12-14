@@ -194,6 +194,19 @@ test("React-controlled historical date and target-wide offline reload use only v
           assert.equal(await evaluatePage('document.querySelector(".stepper strong").textContent'), "1.5");
           await click(".plate-actions button:last-child");
           await click("dialog .primary");
+          await click(".ticket-actions .solid");
+          assert.match(String(await evaluatePage('document.querySelector(".ticket-head").textContent')), /Suggested dinner/);
+          const originalFood = await evaluatePage('document.querySelector(".ticket-line strong").textContent');
+          await click(".ticket-line");
+          await click(".plate-line button[aria-pressed]");
+          await click(".close");
+          await click(".ticket-actions button");
+          await click("dialog .primary");
+          assert.equal(await evaluatePage('document.querySelector(".ticket-line strong").textContent'), originalFood);
+          assert.match(String(await evaluatePage('document.querySelector(".ticket-line small").textContent')), /Locked/);
+          await click(".accept");
+          assert.match(String(await evaluatePage('document.querySelector(".ticket").textContent')), /Nothing is logged as eaten/);
+          await click(".accept");
           await evaluatePage(`document.querySelector(".venue-picker summary").click()`);
           assert.equal(await evaluatePage(`(() => {
             const shell = document.querySelector(".site-shell");
