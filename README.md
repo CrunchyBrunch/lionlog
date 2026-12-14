@@ -1,8 +1,8 @@
 # LionLog
 
-LionLog v0.4.0 is a mobile dining hall menu and single-meal macro planner. Choose a hall, meal and date. Search within the selected stations, sort by nutrition or open a food for its full posted details. Tap + to add a serving, then open My plate to adjust portions, undo removals and compare calories, protein, carbs and fat with optional targets.
+LionLog v0.5.0 suggests one editable plate for the current dining hall, meal and station choices. Set one or more meal targets or browse and add foods manually. A returning student with saved targets and an eligible menu gets a suggestion automatically. Tap a food to change its portion, lock it, remove it or compare swaps. **Use this plate** opens a pickup list by station.
 
-Portions multiply the entire posted serving. Half servings are estimates. Missing nutrients make the corresponding totals incomplete. Unknown allergen data does not imply a food is safe. The app stores a preferred hall, targets per meal period and one draft per mode on this device. A draft restores only against the same menu revision. There are no accounts, daily logs or automatic recommendations.
+The planner uses posted portions. Fractional servings are estimates. Missing nutrients make totals incomplete. Label requirements and exact food exclusions guide suggestions. They cannot verify allergy safety. Goals, station choices and drafts stay on this device. There are no accounts or consumption logs. See [planner behavior and offline evaluation](docs/suggested-plates.md).
 
 The PWA does not scrape Penn State. Manual ingestion retrieves and parses source HTML outside React, validates a versioned JSON snapshot, and stores it under the ignored `work/` cache. A separate manual export validates that output again and writes a static catalog and independently loadable snapshots. Browser-delivered JavaScript and JSON are public and contain no client secret.
 

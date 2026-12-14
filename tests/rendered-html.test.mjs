@@ -20,7 +20,7 @@ test("server-renders the unavailable live shell without a sample fallback", asyn
 
   const html = await response.text();
   assert.match(html, /<title>Build a meal \| LionLog<\/title>/i);
-  assert.match(html, /<h1 id="menu-heading">Dinner(?:<!-- -->)? menu<\/h1>/i);
+  assert.match(html, /<h1 id="menu-heading" class="sr-only">Dinner(?:<!-- -->)? menu<\/h1>/i);
   assert.match(html, /<summary>Menu source<\/summary>/i);
   assert.match(html, /<input type="date"/i);
   assert.match(html, /Whole dining hall/i);
@@ -35,7 +35,7 @@ test("server-renders the unavailable live shell without a sample fallback", asyn
   assert.match(viewportTag, /width=device-width/i);
   assert.match(viewportTag, /initial-scale=1/i);
   assert.match(viewportTag, /viewport-fit=cover/i);
-  assert.match(html, /v0\.4\.0/i);
+  assert.match(html, /v0\.5\.0/i);
   assert.match(html, /apple-mobile-web-app-status-bar-style" content="black-translucent"/i);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton|Your site is taking shape/i);
 });
