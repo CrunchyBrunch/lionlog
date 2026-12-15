@@ -6,24 +6,24 @@
   },
   "branch": "refs/heads/lionlog-publication-state",
   "writerId": 349336648,
-  "stateParentSha": "6448d8100aa749d96b24b2d77baec74c4d99718a",
+  "stateParentSha": "f8ef8eb32a33c457bf5c1b480ca51900e3356034",
   "boundary": {
-    "runId": 49267450747,
+    "runId": 49521040223,
     "runAttempt": 1,
-    "workflowSha": "5105ecffa8f9b40c096937355f3f7e9b00567a7a"
+    "workflowSha": "50a20508fd25222cf72468955a03cbe6d0ccba5d"
   },
   "publication": {
-    "releaseId": "d3a535ae6776a7becd6315601bc334e0f3fb3b78a05afcc3fe02afbc4ab9981b",
-    "sourceSha": "5105ecffa8f9b40c096937355f3f7e9b00567a7a",
-    "candidateArtifactId": 16741261854,
-    "candidateArtifactDigest": "sha256:89266ec28ccaf80f75b44c233b8a0ddce7516fed8fde052544c25ca7444b1f4a",
-    "manifestSha256": "29f3c2381e1111210480c1b34a8f72e02aa58bb3d800e5c9b2bb7e232fc0ee49",
-    "receiptArtifactId": 16740323054,
-    "receiptArtifactDigest": "sha256:e4694ae6fc6808823685e12776b886b0975ba4afc0b013cb61c23b941f788ec6",
-    "receiptSha256": "45ce4fb5bfe6f8a5f015b0625b2218727675362ccc4e7dac94a8d5545ce710a1"
+    "releaseId": "dc3211481db6652ae4d044566370ca5459306c7021f24d50d3a88d4bd7a5cdfd",
+    "sourceSha": "50a20508fd25222cf72468955a03cbe6d0ccba5d",
+    "candidateArtifactId": 16869595418,
+    "candidateArtifactDigest": "sha256:77b9e9a65245fe7cdc4f52016435e906c87a30893c7869fe5d09be645f0b919c",
+    "manifestSha256": "276a4d192a8726539aad1f018ba4b938f81da0d4d6df674fd5e5b8a56c77b1d4",
+    "receiptArtifactId": 16869322178,
+    "receiptArtifactDigest": "sha256:858d6706820bd5b45e600da547077083fd7b41f2b2e8f257f836cc35fd85ae6a",
+    "receiptSha256": "b594545ea968d94cc8a5f7197ad5bab52ebb77651680423b2aa14118bd1496a4"
   },
   "history": {
-    "sha256": "6e2c86738566e2862bd4f729f14b334a833f16670af775d419117d86fe95fe4e",
+    "sha256": "0165b67bd4b981a9dc35a959bdd8d63bbc9f2a3af492dfd975d7d24f0f1f551e",
     "coveredReruns": []
   }
 }
