@@ -6,7 +6,7 @@ import { MealBuilder } from "./meal-builder.tsx";
 
 export const metadata: Metadata = {
   title: "Build a meal | LionLog",
-  description: "Turn a dining hall menu into a practical plate.",
+  description: "Opens to a balanced plate from today’s dining hall menu.",
 };
 
 export default async function Home() {

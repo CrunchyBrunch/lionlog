@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { MenuItem } from "../domain/dining.ts";
 import { macros, plateTotals, validPortion, type Goals, type Macro } from "../domain/plate.ts";
-import type { Plate } from "../application/use-plate.ts";
+import { plateParts, type Mood } from "../domain/everyday-plate.ts";
+import { guide, isNotice, plainAmount, plainName, plainStation } from "../domain/food-guide.ts";
+import { allergenName, hasAllergy, hasIngredients } from "../domain/food-rules.ts";
+import { hiddenReason } from "../domain/recommendation.ts";
 import { stationLabel } from "../domain/stations.ts";
-import { isNotice } from "../domain/recommendation.ts";
+import { usePreference, type Plate } from "../application/use-plate.ts";
+import { AllergyNote, RulesForm } from "./food-rules.tsx";
+import { FoodArt } from "./plate-art.tsx";
 
 const names = { calories: "Calories", proteinG: "Protein", carbsG: "Carbs", fatG: "Fat" };
 const units = (key: Macro) => key === "calories" ? "" : "g";
@@ -12,8 +17,13 @@ const additional = {
   sodiumMg: "Sodium", fiberG: "Fiber", sugarsG: "Sugars", addedSugarsG: "Added sugars",
   vitaminDMcg: "Vitamin D", calciumMg: "Calcium", ironMg: "Iron", potassiumMg: "Potassium",
 };
+const traitNames = {
+  vegan: "Vegan", meatless: "Vegetarian", "gluten-friendly": "Gluten friendly", "halal-friendly": "Halal friendly", "contains-pork": "Contains pork",
+};
 
-function Sheet({ title, children, dismiss }: { title: string; children: ReactNode; dismiss: () => void }) {
+export type Panel = "goals" | "rules" | "swap" | "item" | "preview" | null;
+
+export function Sheet({ title, children, dismiss }: { title: string; children: ReactNode; dismiss: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current!;
@@ -21,311 +31,297 @@ function Sheet({ title, children, dismiss }: { title: string; children: ReactNod
     return () => dialog.close();
   }, []);
   return (
-    <dialog ref={ref} className="sheet" aria-labelledby="sheet-title" onCancel={dismiss}>
-      <div className="sheet-head">
-        <h2 id="sheet-title">{title}</h2>
-        <button className="close" aria-label="Close" onClick={dismiss}>×</button>
+    // A tap on the dimmed page closes the sheet. Escape and the Close button do the same.
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
+    <dialog ref={ref} className="sheet" aria-labelledby="sheet-title" onCancel={dismiss}
+      onClick={event => { if (event.target === event.currentTarget) dismiss(); }}>
+      <div className="sheet-body">
+        <div className="sheet-head">
+          <h2 id="sheet-title">{title}</h2>
+          <button className="close" aria-label="Close" onClick={dismiss}>×</button>
+        </div>
+        {children}
       </div>
-      {children}
     </dialog>
   );
 }
 
-function MacroStrip({ plate }: { plate: Plate }) {
+function Numbers({ totals, goals }: { totals: Plate["totals"]; goals: Goals }) {
   return (
-    <>
-      <dl className="macro-grid" aria-live="polite">
-        {plate.totals.map(({ key, value, missing }) => {
-          const target = plate.goals[key];
-          const gap = target === undefined ? null : Math.round((target - value) * 100) / 100;
-          return (
-            <div key={key}>
-              <dt>{names[key]}</dt>
-              <dd>
-                <strong>{missing ? "—" : value + units(key)}</strong>
-                {target !== undefined && <span> / {target}{units(key)}</span>}
-                {missing > 0 ? <small>Incomplete</small> : gap !== null && (
-                  <>
-                    {target! > 0 && <progress aria-label={names[key]} value={Math.min(value, target!)} max={target} />}
-                    <small>{gap === 0 ? "On target" : Math.abs(gap) + units(key) + (gap > 0 ? " left" : " over")}</small>
-                  </>
-                )}
-              </dd>
-            </div>
-          );
-        })}
-      </dl>
-      {plate.totals.some(t => t.missing > 0) && <p className="caution">Some foods lack nutrition data. A dash means the total is unknown.</p>}
-    </>
+    <dl className="numbers">{totals.map(({ key, value, missing }) => {
+      const target = goals[key];
+      const gap = target === undefined ? 0 : Math.round(value - target);
+      return (
+        <div key={key}>
+          <dt>{names[key]}</dt>
+          <dd><strong>{missing ? "—" : Math.round(value) + units(key)}</strong>
+            {target !== undefined && <small>{missing ? "Some labels missing" : gap === 0 ? "Right on " + target + units(key)
+              : Math.abs(gap) + units(key) + (gap > 0 ? " over " : " under ") + target + units(key)}</small>}</dd>
+        </div>
+      );
+    })}</dl>
   );
 }
 
 function GoalEditor({ plate, done }: { plate: Plate; done: () => void }) {
   const [error, setError] = useState("");
-  const [excluded, setExcluded] = useState(plate.request.excluded);
   return (
     <form className="goals" onSubmit={event => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
       const values: Goals = {};
-      for (const key of macros) {
-        if (data.get(key)) values[key] = Number(data.get(key));
-      }
+      for (const key of macros) if (data.get(key)) values[key] = Number(data.get(key));
       if (values.calories === 0) {
-        setError("Calories must be above zero. Leave blank to skip calories.");
+        setError("Calories must be above zero. Leave it blank to skip calories.");
         return;
       }
-      if (Object.values(values).includes(0) && !window.confirm("Aim for zero grams in the fields marked 0? Leave blank to skip a target.")) return;
-      plate.saveGoals(values, String(data.get("diet")), excluded);
+      if (Object.values(values).includes(0) && !window.confirm("Aim for zero grams in the boxes marked 0? Leave a box blank to skip it.")) return;
+      plate.saveGoals(values);
       done();
     }}>
-      <p>Leave any target blank to skip it.</p>
+      <p>For this meal. Fill in only the ones you track.</p>
       {macros.map(key => (
-        <label key={key}>{names[key]} {units(key) ? "(g)" : "(kcal)"}
-          <input type="number" inputMode="decimal" min="0" step="0.1" max="99999"
-            name={key} defaultValue={plate.goals[key]} />
+        <label key={key}><span>{names[key]} <small>{units(key) ? "grams" : ""}</small></span>
+          <input type="number" inputMode="decimal" min="0" step="0.1" max="99999" name={key} defaultValue={plate.targetsSet[key]} />
         </label>
       ))}
       {error && <p role="alert">{error}</p>}
-      <details open={plate.request.diet !== "any" || plate.request.excluded.length > 0}>
-        <summary>Food preferences</summary>
-        <label>Required menu label
-          <select name="diet" defaultValue={plate.request.diet}>
-            <option value="any">No requirement</option><option value="meatless">Meatless or vegan</option>
-            <option value="vegan">Vegan</option>
-          </select>
-        </label>
-        <label>Skip a food
-          <select value="" onChange={event => setExcluded([...excluded, event.target.value])}>
-            <option value="" disabled>Choose from this menu</option>
-            {[...new Set(plate.menu.items.map(item => item.food.name))].filter(name => !isNotice(name) && !excluded.includes(name.toLowerCase()))
-              .map(name => <option key={name} value={name.toLowerCase()}>{name}</option>)}
-          </select>
-        </label>
-        {excluded.map(name => <button className="exclude" type="button" key={name}
-          onClick={() => setExcluded(excluded.filter(other => other !== name))}>Allow {name} again ×</button>)}
-        <p className="fine">Applies across meals by label and exact food name. This cannot verify allergy safety. Check ingredients at the counter.</p>
-      </details>
-      <div className="sheet-actions">
-        <button type="button" onClick={done}>Cancel</button>
-        <button className="primary" type="submit">Save targets</button>
-      </div>
+      <button className="primary" type="submit">Save my numbers</button>
     </form>
   );
 }
 
-export function PlateTray({ plate, pickup, context, sample, stale, stations, categories, period }: {
-  plate: Plate; pickup: boolean; context: string; sample: boolean; stale: boolean; stations: Map<string, string>; categories: Map<string, string>; period: string;
+const modes: readonly (readonly [Mood | "numbers", string])[] = [
+  ["balanced", "Balanced"], ["protein", "More protein"], ["light", "Lighter"], ["numbers", "My numbers"],
+];
+
+function partsSentence(plate: Plate) {
+  const { protein, plants, carbs } = plateParts(plate.picks);
+  const fruitOnly = plants && !plate.picks.some(p => p.guide.part === "veg" || p.guide.look === "saladbowl");
+  const have = [protein && "protein", plants && (fruitOnly ? "fruit" : "veg"), carbs && "carbs"].filter((word): word is string => !!word);
+  const lack = [!plants && "no veg or fruit", !protein && "not much protein", !carbs && "not many carbs"].filter((word): word is string => !!word);
+  const list = have.length > 1 ? have.slice(0, -1).join(", ") + " and " + have[have.length - 1] : have[0];
+  const said = list ? list[0].toUpperCase() + list.slice(1) : "";
+  if (!lack.length) return said + ", all on one plate.";
+  const gaps = lack.join(", ");
+  return (said ? said + ". " : "") + gaps[0].toUpperCase() + gaps.slice(1) + " here.";
+}
+
+export function PlateTicket({ plate, pickup, sample, stale, stations, period, open }: {
+  plate: Plate; pickup: boolean; sample: boolean; stale: boolean; stations: ReadonlyMap<string, string>; period: string;
+  open: (panel: Panel, itemId?: string) => void;
 }) {
-  const [panel, setPanel] = useState<"plate" | "goals" | "swap" | "item" | "preview" | null>(null);
-  const [itemId, setItemId] = useState("");
-  const item = plate.lines.find(line => line.id === itemId);
+  const [showNumbers, setShowNumbers] = usePreference("numbers");
+  const [gotRaw, setGot] = usePreference((sample ? "sample" : "live") + ".got");
   const count = plate.lines.length;
-  const targeted = Object.keys(plate.goals).length > 0;
-  const swaps = panel === "swap" && item ? plate.swaps(item) : [];
-  const canConfirm = !plate.historical && !stale && !plate.request.invalid && !plate.mismatch.length;
-  const opening = (line: MenuItem) => { setItemId(line.id); setPanel("item"); };
-  const groups = new Map<string, MenuItem[]>();
-  for (const line of plate.lines) {
-    const name = stations.get(line.venueId) ?? "Station";
-    groups.set(name, [...groups.get(name) ?? [], line]);
-  }
+  const canConfirm = !plate.historical && !stale && plate.rules.answered && !plate.mismatch.length;
+  const numbers = showNumbers === "on" || plate.mode === "numbers";
+  const stationOf = (item: MenuItem) => stations.get(item.venueId) ?? "Station";
+  const groups = new Map<string, Plate["picks"]>();
+  for (const pick of plate.picks) groups.set(stationOf(pick.item), [...groups.get(stationOf(pick.item)) ?? [], pick]);
+  const gotKey = plate.key + JSON.stringify(plate.portions);
+  const [savedKey, ...gotIds] = (gotRaw ?? "").split("\n");
+  const got = savedKey === gotKey ? gotIds : [];
+  const done = count > 0 && plate.lines.every(item => got.includes(item.id));
+  const tick = (id: string) => setGot([gotKey, ...(got.includes(id) ? got.filter(other => other !== id) : [...got, id])].join("\n"));
+  const another = () => {
+    if (!plate.alternate) return;
+    if (plate.edited && count) open("preview");
+    else plate.replace(plate.alternate, "New plate", false);
+  };
   const confirm = () => {
     plate.confirm();
     document.getElementById("plan")?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   };
-  const [fromTray, setFromTray] = useState(false);
-  const editGoals = () => { setFromTray(false); setPanel("goals"); };
-  const another = () => {
-    if (!plate.alternate) return;
-    if (plate.edited && count) setPanel("preview");
-    else plate.replace(plate.alternate, "New suggestion", false);
-  };
-  const [cal, protein] = plate.totals;
   const largeMiss = plate.totals.some(t => {
     const goal = plate.goals[t.key];
     return goal !== undefined && !t.missing && Math.abs(t.value - goal) > goal * 0.2;
   });
-  const dismiss = () => setPanel(null);
+  const add = plate.addition;
+
   return (
     <>
-      <section id="plan" tabIndex={-1} aria-label="Meal plan" className="ticket">
-        {plate.storageError && <p role="alert" className="caution">Changes only in memory. <button onClick={plate.retry}>Retry saving</button></p>}
-        {plate.changed && <p className="caution">Menu changed. Your previous draft is separate. Review this menu before pickup.</p>}
-        {plate.request.invalid && <p className="caution">Check and save your food exclusions before planning.</p>}
-        {stale && <p className="caution">Saved menu · New suggestions and pickup are paused until fresh data arrives.</p>}
-        {plate.mismatch.length > 0 && <p className="caution">Kept from your edits, outside current choices · {plate.mismatch.map(line => line.food.name).join(", ")}. Change your choices or remove these foods before pickup.</p>}
-        <div className="ticket-head">
-          <h2>{pickup ? "Your pickup list" : !count ? "Plan your " + period : plate.edited ? "Your " + period : "Suggested " + period}</h2>
-          {!pickup && (count > 0 || !targeted) && <button className={!count ? "solid" : ""} onClick={editGoals}>{targeted ? "Edit" : "Set"} targets</button>}
-        </div>
+      <section id="plan" tabIndex={-1} aria-labelledby="plan-title" className="ticket">
+        {plate.storageError && <p role="alert" className="caution">This phone isn’t saving changes right now. <button onClick={plate.retry}>Try again</button></p>}
+        {plate.changed && <p className="caution">The menu changed, so this is a new plate.</p>}
+        {stale && <p className="caution">This menu is from earlier and may be out of date. New plates are paused until a fresh menu loads.</p>}
+        {plate.mismatch.length > 0 && <p className="caution" role="status">{plate.mismatch.map(line => plainName(line.food.name)).join(" and ")} {plate.mismatch.length > 1 ? "don’t" : "doesn’t"} fit your food rules or stations. Swap or remove {plate.mismatch.length > 1 ? "them" : "it"} first.</p>}
+
         {!count ? <>
-          {targeted && !plate.alternate && <p>No suggestion found. Check stations, food preferences and posted nutrition.</p>}
-          {targeted && <div className="ticket-actions">
-            {plate.alternate && <button className="solid" onClick={another}>Suggest a plate</button>}
-            <button onClick={editGoals}>Edit targets</button>
-          </div>}
+          <h2 id="plan-title">{plate.edited ? "Your plate is empty" : "No plate to suggest"}</h2>
+          <p className="ticket-note">{plate.edited ? "Add foods from the menu below, or start from a suggestion." : plate.historical ? "This menu is for looking back. Plates are for today."
+            : "We couldn’t build a plate from the dishes that fit. Try another hall, change your rules, or add foods from the menu below."}</p>
+          {plate.alternate && <button className="solid" onClick={another}>Suggest a plate</button>}
         </> : <>
-          {[...groups].map(([name, foods]) => <div key={name}>
-            <h3 className="station-title">{stationLabel(name)}</h3>
-            {foods.map(line => {
-              const serving = line.food.servings[0], n = plate.portions[line.id];
-              return <button className="ticket-line" key={line.id} onClick={() => opening(line)}>
-                <Quantity label={serving.displayLabel} amount={n} />
-                <span><strong>{line.food.name}</strong>{plate.locks[line.id] && <small>Locked</small>}</span><span aria-hidden="true">›</span>
-              </button>;
-            })}
-          </div>)}
-          {pickup ? <details><summary>Plate totals</summary><Comparison totals={plate.totals} goals={plate.goals} /></details>
-            : <Comparison totals={plate.totals} goals={plate.goals} />}
-          {largeMiss && !pickup && <p className="caution">This plate exceeds a zero target or misses a target by over 20%.</p>}
-          {pickup ? <p className="fine">Check availability at the counter. Nothing is logged as eaten.</p> :
-            targeted && <div className="ticket-actions">
-              {!plate.historical && !stale && (plate.alternate ? <button onClick={another}>Try another</button>
-                : <p className="fine">{plate.lockedConflict ? "Review locked foods before trying another." : "No different plate found within your choices."}</p>)}
-              <details><summary>Why this plate?</summary>
-                <p className="fine">{plate.edited ? "Your edits stay in place. " : ""}We compare {Object.keys(plate.goals).map(key => names[key as Macro].toLowerCase()).join(", ")} above and below your targets, favoring fewer stops and whole servings. This plate has {groups.size} {groups.size === 1 ? "stop" : "stops"}. Locks keep the exact amount. Portions are estimates.</p>
-              </details>
-            </div>}
-        </>}
-        {count > 0 && plate.totals.some(t => t.missing) && <p className="fine">Some posted nutrients are missing. Incomplete totals cannot be compared.</p>}
-        {plate.undo && !panel && <div className="undo">{plate.notice}<button onClick={plate.undo}>Undo</button></div>}
-      </section>
-      {count > 0 && <div className="tray"><div className="tray-inner">
-        {!pickup && <button className="tray-button" aria-haspopup="dialog" onClick={() => setPanel("plate")}>
-          <span className="tray-name">{sample ? "Sample plate" : "My plate"} <b>{count}</b></span>
-          <span>{(cal.missing ? "—" : cal.value) + " cal · " + (protein.missing ? "—" : protein.value) + "g protein"}</span>
-          <svg width="16" height="10" viewBox="0 0 16 10" aria-hidden="true"><path d="M1 9 8 2l7 7" fill="none" stroke="currentColor" strokeWidth="2" /></svg>
-        </button>}
-        {canConfirm && <button className="accept" onClick={confirm}>{pickup ? "Edit plate" : "Use this plate"}</button>}
-        </div>
-      </div>}
-      <span className="sr-only" role="status">{plate.notice}</span>
-      {panel && <Sheet title={panel === "goals" ? "Meal targets" : panel === "swap" ? "Swap food" : panel === "preview" ? "Replace unlocked foods?" : panel === "item" ? "Edit food" : sample ? "Sample plate" : "My plate"} dismiss={dismiss}>
-        <p className="sheet-context">{context}</p>
-        {stale && <p className="caution">Saved menu · availability may have changed.</p>}
-        {plate.storageError && <p role="alert">Device storage unavailable. Changes may be lost when you leave.</p>}
-        {panel === "goals" ? <GoalEditor plate={plate} done={() => fromTray ? setPanel("plate") : dismiss()} />
-        : panel === "preview" && plate.alternate ? <>
-          {plate.menu.items.filter(line => plate.alternate![line.id]).map(line =>
-            <p className="fine" key={line.id}>{plate.alternate![line.id]} × {line.food.servings[0].displayLabel} · {line.food.name} · {stationLabel(stations.get(line.venueId) ?? "")}{plate.locks[line.id] && " · Locked"}</p>)}
-          <Comparison totals={plateTotals(plate.menu.items, plate.alternate)} goals={plate.goals} />
-          <button className="primary" onClick={() => { plate.replace(plate.alternate!, "New suggestion", false); dismiss(); }}>Replace unlocked foods</button>
-          <button onClick={dismiss}>Keep my plate</button>
-        </> : panel === "swap" && item ? <>
-          <p>Replace {item.food.name}. Compare the new plate totals.</p>
-          {!swaps.length && <p className="fine">No eligible swap here. Try another station or edit your plate.</p>}
-          {swaps.map(({other, totals, next}) => <button key={other.id} className="swap-option"
-            onClick={() => { plate.replace(next, "Swapped for " + other.food.name, true); dismiss(); }}>
-            {other.food.name} · {other.food.servings[0].displayLabel} · {stationLabel(stations.get(other.venueId) ?? "")}
-            <Comparison totals={totals} goals={plate.goals} />
-          </button>)}
-        </> : (
-          <>
-            <MacroStrip plate={plate} />
-            {panel === "plate" && <div className="plate-actions">
-              <button onClick={() => { setFromTray(true); setPanel("goals"); }}>{Object.keys(plate.goals).length ? "Edit targets" : "Set targets"}</button>
-              {count > 0 && !Object.keys(plate.locks).length && <button onClick={plate.clear}>Clear plate</button>}
-            </div>}
-            {plate.undo && <div className="undo" role="status">{plate.notice}<button onClick={plate.undo}>Undo</button></div>}
-            {!count && <p className="empty-state">Tap + beside a food to add one serving.</p>}
-            {(panel === "item" ? (item ? [item] : []) : plate.lines).map(item => {
-              const serving = item.food.servings[0];
-              const n = plate.portions[item.id];
-              const step = serving.increment ?? 0.5;
-              return (
-                <div className="plate-line" key={item.id}>
-                  <div>
-                    <h3>{item.food.name}</h3>
-                    <p>{n} × {serving.displayLabel}</p>
-                    {panel === "item" && <>
-                      <p>{categories.get(item.venueId)}</p>
-                      <p>{serving.nutrition.calories ?? "—"} cal · {serving.nutrition.proteinG ?? "—"}g protein per serving</p>
-                    </>}
-                  </div>
-                  <button aria-label={(plate.locks[item.id] ? "Unlock " : "Lock ") + item.food.name} aria-pressed={!!plate.locks[item.id]} onClick={() => plate.lock(item)}>{plate.locks[item.id] ? "Unlock" : "Lock"}</button>
-                  {!plate.locks[item.id] && <>
-                  {!stale && !plate.historical && <button aria-label={"Swap " + item.food.name} onClick={() => { setItemId(item.id); setPanel("swap"); }}>Swap</button>}
-                  <div className="stepper">
-                    <button aria-label={"Decrease " + item.food.name} disabled={!validPortion(item, n - step)}
-                      onClick={() => plate.change(item, n - step)}>−</button>
-                    <strong>{n}</strong>
-                    <button aria-label={"Increase " + item.food.name} disabled={!validPortion(item, n + step)}
-                      onClick={() => plate.change(item, n + step)}>+</button>
-                  </div>
-                  <button className="remove" aria-label={"Remove " + item.food.name} onClick={() => plate.change(item, 0)}>Remove</button></>}
-                </div>
+          <h2 id="plan-title">{pickup ? done ? `Enjoy your ${period}` : "Grab these" : plate.edited ? "Your plate" : "Put this on your plate"}</h2>
+          {[...groups].map(([name, picks]) => <div className="stop" key={name}>
+            <h3 className="station-title">{plainStation(stationLabel(name))}</h3>
+            {picks.map(({ item, amount, guide: g }) => {
+              const words = plainAmount(item, amount, g.look);
+              return pickup ? (
+                <label className="ticket-line check" key={item.id}>
+                  <input type="checkbox" checked={got.includes(item.id)} onChange={() => tick(item.id)} />
+                  <span className="dish"><strong>{plainName(item.food.name)}</strong></span><span className="amount">{words}</span>
+                </label>
+              ) : (
+                <button className="ticket-line" key={item.id} onClick={() => open("item", item.id)} aria-haspopup="dialog">
+                  <span className="dish"><strong>{plainName(item.food.name)}</strong>{plate.mismatch.includes(item) ? <small className="breaks">Doesn’t fit your food rules or stations</small> : plate.locks[item.id] && <small>Keeping this</small>}</span>
+                  <span className="amount">{words}</span>
+                  <svg width="9" height="16" viewBox="0 0 9 16" aria-hidden="true"><path d="m1 1 7 7-7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                </button>
               );
             })}
-            <p className="fine">Portions are estimates based on the listed serving. Your plate and targets stay on this device.</p>
-            <button className="primary" onClick={dismiss}>Done</button>
-          </>
-        )}
-      </Sheet>}
+          </div>)}
+          {hasAllergy(plate.rules.avoid) && <p className="allergy-line">Filtered by label, not checked for traces. Ask the staff before you eat.</p>}
+          {pickup ? <p className="ticket-note">If something ran out, tap Change plate to swap it. Nothing is logged as eaten.</p> : <>
+            <p className="ticket-note">{partsSentence(plate)}{" "}
+              {plate.mode !== "numbers" && <button className="link" aria-expanded={numbers} onClick={() => setShowNumbers(numbers ? null : "on")}>{numbers ? "Hide numbers" : "Show numbers"}</button>}</p>
+            {add && !stale && <button className="round-out" onClick={() => plate.change(add.item, add.amount)}>
+              <span aria-hidden="true">+</span> Add {plainName(add.item.food.name).toLowerCase()}{groups.has(stationOf(add.item)) ? ", same counter" : " from " + plainStation(stationLabel(stationOf(add.item)))}
+            </button>}
+          </>}
+          {numbers && <Numbers totals={plate.totals} goals={plate.goals} />}
+          {numbers && plate.totals.some(t => t.missing > 0) && <p className="fine">A dash means Penn State didn’t publish that number for every food here.</p>}
+          {largeMiss && !pickup && <p className="fine">{plate.edited ? "Your plate" : "This is the closest fit we found. It"} misses one of your numbers by more than 20%.</p>}
+        </>}
+
+        {!pickup && !plate.historical && !stale && <>
+          <fieldset className="moods">
+            <legend className="sr-only">What kind of meal?</legend>
+            {modes.map(([mode, label]) => <label key={mode}>
+              <input type="radio" name="mode" checked={plate.mode === mode} onChange={() => mode === "numbers" && !Object.keys(plate.targetsSet).length ? open("goals") : (plate.chooseMode(mode), plate.edited && count > 0 && open("preview"))} />
+              <span>{label}</span>
+            </label>)}
+          </fieldset>
+          {plate.mode === "numbers" && <button className="link" onClick={() => open("goals")}>Change my numbers</button>}
+        </>}
+        {plate.undo && <div className="undo">{plate.notice}<button onClick={plate.undo}>Undo</button></div>}
+      </section>
+      {count > 0 && (canConfirm || plate.alternate) && <div className="tray"><div className="tray-inner">
+        {!pickup && !stale && !plate.historical && <button className="another" onClick={another} disabled={!plate.alternate}>
+          <svg width="19" height="19" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 8A7 7 0 1 0 17 12M17 3v5h-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          Another plate</button>}
+        {canConfirm && <button className="accept" onClick={confirm}>{pickup ? "Change plate" : "Get this plate"}</button>}
+      </div></div>}
+      <span className="sr-only" role="status">{plate.notice}</span>
     </>
   );
 }
 
-export function FoodRow({ item, station, plate }: { item: MenuItem; station?: string; plate: Plate }) {
-  const [open, setOpen] = useState(false);
+export function PlateSheets({ plate, panel, itemId, stations, stale, open, dismiss }: {
+  plate: Plate; panel: Panel; itemId: string; stations: ReadonlyMap<string, string>; stale: boolean;
+  open: (panel: Panel, itemId?: string) => void; dismiss: () => void;
+}) {
+  const pick = plate.picks.find(p => p.item.id === itemId);
+  const stationText = (item: MenuItem) => plainStation(stationLabel(stations.get(item.venueId) ?? ""));
+  if (panel === "goals") return <Sheet title="My numbers" dismiss={dismiss}><GoalEditor plate={plate} done={dismiss} /></Sheet>;
+  if (panel === "rules") return <Sheet title="Anything you don’t eat?" dismiss={dismiss}>
+    <RulesForm avoid={plate.rules.avoid} excluded={plate.rules.excluded} first={false} damaged={plate.rules.invalid}
+      save={(avoid, excluded) => { plate.saveRules(avoid, excluded); dismiss(); }} />
+  </Sheet>;
+  if (panel === "preview" && plate.alternate) return <Sheet title="Replace your plate?" dismiss={dismiss}>
+    <ul className="preview">{plate.menu.items.filter(line => plate.alternate![line.id]).map(line =>
+      <li key={line.id}>{plainName(line.food.name)}{plate.locks[line.id] && " (keeping this)"}</li>)}</ul>
+    <button className="primary" onClick={() => { plate.replace(plate.alternate!, "New plate", false); dismiss(); }}>Use the new plate</button>
+    <button className="secondary" onClick={dismiss}>Keep mine</button>
+  </Sheet>;
+  if (!pick) return null;
+  const { item, amount, guide: g } = pick;
+  const serving = item.food.servings[0];
+  const step = serving.increment ?? 0.5;
+  const locked = !!plate.locks[item.id];
+  if (panel === "swap") {
+    const swaps = plate.swaps(item).slice(0, 14);
+    return <Sheet title={"Instead of " + plainName(item.food.name)} dismiss={dismiss}>
+      {!swaps.length && <p className="ticket-note">Nothing else here fits that spot. Try another hall or add a food from the menu.</p>}
+      <div className="swaps">{swaps.map(({ other, amount: size, totals, next, look }) => {
+        return <button key={other.id} className="swap-option" onClick={() => { plate.replace(next, "Swapped in " + plainName(other.food.name), true); dismiss(); }}>
+          <FoodArt item={other} look={look} />
+          <span className="dish"><strong>{plainName(other.food.name)}</strong><small>{plainAmount(other, size, look)} at {stationText(other)}</small></span>
+          {plate.mode === "numbers" && <Numbers totals={totals} goals={plate.goals} />}
+        </button>;
+      })}</div>
+    </Sheet>;
+  }
+  return <Sheet title={plainName(item.food.name)} dismiss={dismiss}>
+    <div className="item-top"><FoodArt item={item} look={g.look} />
+      <div><p>{stationText(item)}</p>
+        <div className="stepper" role="group" aria-label={"Amount of " + plainName(item.food.name)}>
+          <button aria-label="Less" disabled={locked || !validPortion(item, amount - step)} onClick={() => plate.change(item, amount - step)}>−</button>
+          <strong aria-live="polite">{plainAmount(item, amount, g.look)}</strong>
+          <button aria-label="More" disabled={locked || !validPortion(item, amount + step)} onClick={() => plate.change(item, amount + step)}>+</button>
+        </div></div>
+    </div>
+    {(!locked || plate.mismatch.includes(item)) && <div className="item-actions">
+      {!locked && !stale && !plate.historical && <button className="primary" onClick={() => open("swap", item.id)}>Swap it</button>}
+      <button className="secondary remove" onClick={() => { plate.change(item, 0); dismiss(); }}>Take it off</button>
+    </div>}
+    <label className="keep"><input type="checkbox" checked={locked} onChange={() => plate.lock(item)} /> Keep this when I ask for another plate</label>
+    <FoodFacts item={item} plate={plate} />
+    {!locked && !plate.request.excluded.includes(item.food.name.toLowerCase()) && <button className="link"
+      onClick={() => { plate.saveRules(plate.rules.avoid, [...plate.rules.excluded, item.food.name.toLowerCase()]); dismiss(); }}>Never suggest this again</button>}
+  </Sheet>;
+}
+
+function FoodFacts({ item, plate }: { item: MenuItem; plate: Plate }) {
   const { food } = item;
   const serving = food.servings[0];
-  const { nutrition } = serving;
+  const traits = food.dietaryTraits ?? [];
+  return <>
+    <div className="facts">
+      {traits.length > 0 && <p>{traits.filter(t => !(t === "meatless" && traits.includes("vegan"))).map(t => traitNames[t]).join(", ")}</p>}
+      <p>{food.allergens?.length ? <>Contains <strong>{food.allergens.map(allergenName).join(", ")}</strong>, according to Penn State’s label.</>
+        : hasIngredients(food) ? "Penn State’s label names no major allergens. That is not a promise." : "Penn State published no allergen or ingredient details for this."}</p>
+      {hasIngredients(food) && <details><summary>Ingredients</summary><p>{food.ingredients}</p></details>}
+    </div>
+    <dl className="numbers">{macros.map(key => (
+      <div key={key}><dt>{names[key]}</dt><dd><strong>{serving.nutrition[key] === null ? "—" : Math.round(serving.nutrition[key]!) + units(key)}</strong></dd></div>
+    ))}</dl>
+    <p className="fine">Per listed serving: {serving.displayLabel}. {plateTotals([item], { [item.id]: 1 }).some(t => t.missing) && "A dash means the number wasn’t published. "}
+      {food.sourceUrl && <a href={food.sourceUrl} target="_blank" rel="noreferrer">See Penn State’s label</a>}</p>
+    {serving.nutrition.additional && <details className="more-facts">
+      <summary>More nutrition</summary>
+      <dl>{Object.entries(serving.nutrition.additional).map(([key, value]) => (
+        <div key={key}><dt>{additional[key as keyof typeof additional]}</dt><dd>{value === null ? "—" : value + (key.endsWith("Mcg") ? " mcg" : key.endsWith("Mg") ? " mg" : " g")}</dd></div>
+      ))}</dl>
+    </details>}
+    {hasAllergy(plate.rules.avoid) && <AllergyNote />}
+  </>;
+}
+
+export function FoodRow({ item, station, plate, numbers }: { item: MenuItem; station: string; plate: Plate; numbers: boolean }) {
+  const [open, setOpen] = useState(false);
+  const { food } = item;
+  const { nutrition } = food.servings[0];
   const amount = plate.portions[item.id] ?? 0;
-  const canAdd = !plate.locks[item.id] && validPortion(item, amount + 1);
+  const { look, part } = guide(item, station);
+  const note = isNotice(food.name);
+  const reason = note ? null : hiddenReason(item, plate.request);
+  const canAdd = plate.rules.answered && !reason && part !== "custom" && !plate.locks[item.id] && validPortion(item, amount + 1);
   const add = () => { plate.change(item, amount + 1); setOpen(false); };
-  const action = amount ? "Add another serving of " : "Add ";
+  const traits = food.dietaryTraits ?? [];
+  const size = plainAmount(item, 1, look);
+  const words = [reason, !reason && part !== "custom" && size !== "1" && size, part === "custom" && "build your own at the counter",
+    !reason && (traits.includes("vegan") ? "vegan" : traits.includes("meatless") && "vegetarian")].filter(Boolean).join(", ");
+  const detail = words && words[0].toUpperCase() + words.slice(1);
+  // Some listings start with a stray "*" or ".". Keep the listed name in the page, without showing the mark.
+  const mark = /^[*.\s]+/.exec(food.name)?.[0] ?? "";
   return (
-    <article className="food-row">
+    <article className={reason ? "food-row is-hidden" : "food-row"}>
       <div className="food-copy">
-        <h3><button aria-haspopup="dialog" onClick={() => setOpen(true)}>{food.name}</button></h3>
-        <p>{serving.displayLabel} · {station ?? "Station/category"}</p>
+        <h3><button aria-haspopup="dialog" onClick={() => setOpen(true)}>{mark && <span hidden>{mark}</span>}{food.name.slice(mark.length)}</button></h3>
+        {!note && detail && <p>{detail}</p>}
       </div>
-      {isNotice(food.name) ? <span className="information">Menu note</span> : <>
-      <div className="nutrition"><strong>{nutrition.proteinG === null ? "—" : nutrition.proteinG + "g"}</strong><span>protein</span></div>
-      <div className="nutrition calories"><strong>{nutrition.calories ?? "—"}</strong><span>cal</span></div>
-      <button className={amount ? "add chosen" : "add"} disabled={!canAdd} aria-label={action + food.name + (amount ? ", " + amount + " on plate" : "")}
-        onClick={add}><span>{amount ? amount + "×" : "+"}</span></button></>}
-      {open && <Sheet title={food.name} dismiss={() => setOpen(false)}>
-        <p className="sheet-context">Per serving · {serving.displayLabel}</p>
-        <dl className="macro-grid">{macros.map(key => (
-          <div key={key}><dt>{names[key]}</dt><dd><strong>{nutrition[key] === null ? "—" : nutrition[key] + units(key)}</strong></dd></div>
-        ))}</dl>
-        <div className="detail-copy">
-          {!!food.dietaryTraits?.length && <p>{food.dietaryTraits.join(" · ")}</p>}
-          <p><strong>Allergens</strong> {food.allergens?.join(", ") || "No information listed"}</p>
-          <p><strong>Ingredients</strong> {food.ingredients ?? "Unavailable"}</p>
-          {nutrition.additional && <details>
-            <summary>More nutrition</summary>
-            {Object.entries(nutrition.additional).map(([key, value]) => (
-              <p key={key}>{additional[key as keyof typeof additional]} {value === null ? "—" : value + (key.endsWith("Mcg") ? " mcg" : key.endsWith("Mg") ? " mg" : " g")}</p>
-            ))}
-          </details>}
-          {food.sourceUrl && <a href={food.sourceUrl} target="_blank" rel="noreferrer">View PSU nutrition label ↗</a>}
-        </div>
-        {!isNotice(food.name) && <button className="primary" disabled={!canAdd} onClick={add}>{canAdd ? "Add one serving" : plate.locks[item.id] ? "Locked on plate" : "Serving limit reached"}</button>}
+      {!note && <>
+        {numbers && <p className="nutrition">{nutrition.calories === null ? "—" : Math.round(nutrition.calories)} cal<br />{nutrition.proteinG === null ? "—" : Math.round(nutrition.proteinG)}g protein</p>}
+        {canAdd && <button className={amount ? "add chosen" : "add"} aria-label={(amount ? "Add more " : "Add ") + food.name + (amount ? ", " + amount + " on your plate" : "")}
+          onClick={add}><span>{amount ? amount : "+"}</span></button>}</>}
+      {open && <Sheet title={plainName(food.name)} dismiss={() => setOpen(false)}>
+        <div className="item-top">{!note && part !== "custom" && <FoodArt item={item} look={look} />}<div><p>{plainStation(station)}</p>{reason && <p className="caution">Hidden by your food rules: {reason.toLowerCase()}.</p>}</div></div>
+        {canAdd && <button className="primary" onClick={add}>Add to my plate</button>}
+        {note || part === "custom" ? <p className="ticket-note">Ask at the counter for today’s choices and their ingredients.</p> : <FoodFacts item={item} plate={plate} />}
       </Sheet>}
     </article>
   );
-}
-
-function Quantity({ label, amount }: { label: string; amount: number }) {
-  // Split for presentation only. Composite and fractional labels stay intact.
-  const parts = amount === 1 && /^(\d+) ([a-z]+)$/i.exec(label);
-  return <span className="quantity">{parts ? <><b>{parts[1]}</b>{" "}{parts[2]}</>
-    : <>{amount !== 1 && <b>{amount} × </b>}{label}</>}</span>;
-}
-
-function Comparison({ totals, goals }: { totals: Plate["totals"]; goals: Goals }) {
-  const ordered = [...totals].sort((a, b) => Number(goals[b.key] !== undefined) - Number(goals[a.key] !== undefined));
-  return <span className="comparison">{ordered.map(({ key, value, missing }) => {
-    const target = goals[key];
-    const diff = target === undefined ? 0 : Math.round((value - target) * 100) / 100;
-    return <span key={key} className={target === undefined ? "extra" : "aim"}>
-      {names[key]}{target !== undefined && " / " + target + units(key)}{" "}
-      <strong>{missing ? "Incomplete" : value + units(key)}</strong>
-      {!missing && target !== undefined && <small>{diff === 0 ? "On target" : Math.abs(diff) + (units(key) || " cal") + (diff > 0 ? " over" : " under")}</small>}
-    </span>;
-  })}</span>;
 }

@@ -1,11 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { liveMenuBrowser, sampleMenuBrowser } from "../application/browser-container.ts";
 import { activeServiceDate, createCoalescedRevalidation, menuForDisplay, millisecondsUntilMenuRevalidation, millisecondsUntilNextServiceDate } from "../application/service-date.ts";
 import { findFoods, type Sort } from "../domain/plate.ts";
 import { defaultPeriod, resumePeriod, plateKey, readPreference, savePreference } from "../application/plate-storage.ts";
-import { FoodRow, PlateTray } from "./plate.tsx";
+import { FoodRow, PlateSheets, PlateTicket, type Panel } from "./plate.tsx";
+import { PlateArt } from "./plate-art.tsx";
+import { RulesForm, rulesSummary } from "./food-rules.tsx";
+import { isNotice, plainStation } from "../domain/food-guide.ts";
+import { hiddenReason } from "../domain/recommendation.ts";
 import { usePlate, usePreference } from "../application/use-plate.ts";
 import { readScope, resolveStations, stationGroup, stationLabel, type Scope } from "../domain/stations.ts";
 import type { DiningHall, DiningVenue, MealPeriod, Menu, MenuSelection } from "../domain/dining.ts";
@@ -55,6 +59,10 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
     ? selection.venues : NO_VENUES;
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<Sort>("menu");
+  const [panel, setPanel] = useState<Panel>(null);
+  const [itemId, setItemId] = useState("");
+  const [showHidden, setShowHidden] = useState(false);
+  const [showNumbers] = usePreference("numbers");
   const displayMenuDelay = millisecondsUntilMenuRevalidation(displayMenu.source);
 
   const hallById = useMemo(
@@ -88,10 +96,11 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
   const scope = useMemo(() => historical && temporaryScope !== null ? temporaryScope : readScope(savedScope), [historical, temporaryScope, savedScope]);
   const { allowed, groups, missing, selected } = useMemo(() => resolveStations(venues, scope), [venues, scope]);
   const pickupNames = new Map(venues.map(venue => [venue.id, stationGroup(venue)]));
-  const displayedItems = findFoods(displayMenu.items.filter(item => allowed.has(item.venueId)), search, sort);
   const plate = usePlate(displayMenu, isSample, allowed, historical);
-  const pickup = plate.lines.length > 0 && plate.pickup && !historical && displayMenu.source.mode !== "stale" && !plate.mismatch.length && !plate.request.invalid;
-  const stationSummary = scope === "all" ? "All stations" : selected.length ? selected.map(stationLabel).join(" · ") : "Choose stations";
+  // Sorting by numbers only applies while numbers are visible.
+  const effectiveSort = showNumbers === "on" || plate.mode === "numbers" ? sort : "menu";
+  const displayedItems = findFoods(displayMenu.items.filter(item => allowed.has(item.venueId)), search, effectiveSort);
+  const pickup = plate.lines.length > 0 && plate.pickup && !historical && displayMenu.source.mode !== "stale" && !plate.mismatch.length && plate.rules.answered;
 
   function changeScope(next: Scope) {
     if (historical) setTemporaryScope(next);
@@ -307,197 +316,231 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
     setTemporaryScope(null);
   }
 
+  const day = activated && serviceDate === today ? "today" : new Date(serviceDate + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
+  const period = periodName.toLowerCase();
+  const ready = activated && contextReady && !error;
+  const unavailable = ready && !isLoading && displayMenu.source.mode === "unavailable";
+  const hasMenu = displayMenu.items.length > 0 && !error;
+  const asking = activated && hasMenu && !plate.rules.answered && !historical;
+  const fitting = displayedItems.filter(item => isNotice(item.food.name) || hiddenReason(item, plate.request) === null);
+  const hiddenCount = displayedItems.length - fitting.length;
+  const rows = showHidden ? displayedItems : fitting;
+  const open = (next: Panel, id = "") => { setPanel(next); setItemId(id); };
+  const numbersOn = showNumbers === "on" || plate.mode === "numbers";
+  const shortHall = selectedHall?.displayName.split(" / ")[0] ?? "";
+
   return (
     <main className="site-shell">
-      <header className="topbar" id="top">
-        <a className="brand" href="#top" aria-label="LionLog home">
-          <svg width="34" height="34" viewBox="0 0 64 64" aria-hidden="true">
-            <path fill="#1E407C" d="M12 14h6.4a14 14 0 0 1 27.2 0H52a11 11 0 0 1 11 11v25a11 11 0 0 1-11 11H12A11 11 0 0 1 1 50V25a11 11 0 0 1 11-11Z"/>
-            <circle cx="32" cy="12" r="3.5" fill="#96BEE6"/>
-            <path fill="#FFF" d="M9 24h12v4l-3 1v18h6l2-5h4l-1 10H9v-4l3-1V29l-3-1Z M34 24h12v4l-3 1v18h6l2-5h4l-1 10H34v-4l3-1V29l-3-1Z"/>
-          </svg>
-          LionLog
-        </a>
-        <details className="data-mode">
-          <summary>Menu source</summary>
-          <p>Browse published Penn State menus or try sample foods. LionLog never switches to the demo automatically.</p>
-          <div className="mode-options">
-            <button type="button" aria-pressed={dataMode === "live"} onClick={() => void chooseDataMode("live")}>PSU snapshots</button>
-            <button type="button" aria-pressed={dataMode === "sample"} onClick={() => void chooseDataMode("sample")}>Sample demo</button>
-          </div>
-        </details>
-      </header>
+      <div className="tabletop">
+        <header className="topbar" id="top">
+          <a className="brand" href="#top" aria-label="LionLog home">
+            <svg width="32" height="32" viewBox="0 0 64 64" aria-hidden="true">
+              <path fill="#FFF" d="M12 14h6.4a14 14 0 0 1 27.2 0H52a11 11 0 0 1 11 11v25a11 11 0 0 1-11 11H12A11 11 0 0 1 1 50V25a11 11 0 0 1 11-11Z"/>
+              <circle cx="32" cy="12" r="3.5" fill="#1E407C"/>
+              <path fill="#1E407C" d="M9 24h12v4l-3 1v18h6l2-5h4l-1 10H9v-4l3-1V29l-3-1Z M34 24h12v4l-3 1v18h6l2-5h4l-1 10H34v-4l3-1V29l-3-1Z"/>
+            </svg>
+            LionLog
+          </a>
+          {plate.rules.answered && <button className="rules-button" aria-haspopup="dialog" aria-label={"Food rules" + (plate.rules.avoid.length ? ": " + rulesSummary(plate.rules.avoid) : "")} onClick={() => open("rules")}>
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 4h14M4 8h8M6.5 12h3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+            {rulesSummary(plate.rules.avoid)}</button>}
+        </header>
 
-      <details className="builder-card" open={isSample}>
-        <summary className="context-summary"><span><strong>{selectedHall?.displayName} · {periodName}</strong>
-          <small>{activated && serviceDate === today ? "Today" : serviceDate} · {stationSummary}</small></span>
-          <span aria-hidden="true">⌄</span></summary>
-        <div className="field-grid">
-          <label>
-            <span>Dining hall</span>
-            <select value={hallId} disabled={contextLoading} onChange={(event) => chooseHall(event.target.value)}>
-              {halls.map((hall) => (
-                <option value={hall.id} key={hall.id}>{hall.displayName}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Meal period</span>
-            <select value={periodId} disabled={contextLoading} onChange={event => choosePeriod(event.target.value)}>
-              {periods.map((period) => (
-                <option value={period.id} key={period.id}>{period.displayName}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Service date</span>
-            <input type="date" value={serviceDate} disabled={contextLoading} onChange={event => chooseDate(event.target.value, true)} />
-          </label>
-        </div>
+        <fieldset className="halls" disabled={contextLoading}>
+          <legend className="sr-only">Dining hall</legend>
+          {halls.map(hall => {
+            const [name, building] = hall.displayName.split(" / ");
+            return <label key={hall.id} title={building}>
+              <input type="radio" name="hall" value={hall.id} checked={activated && hall.id === hallId} onChange={() => chooseHall(hall.id)} />
+              <span>{name}</span>
+            </label>;
+          })}
+        </fieldset>
 
-        {dateExplicit && <button className="today" onClick={() => chooseDate(today, false)}>Back to today</button>}
-        <details className="venue-picker" hidden={venues.length === 0}>
-          <summary>Stations <span>{(scope === "all" || !venues.length)
-            ? "All stations"
-            : `${selected.length} of ${groups.size} selected`}</span></summary>
-          <fieldset>
-            <legend className="sr-only">Filter by station</legend>
-            <label className={`choice-card ${(scope === "all" || !venues.length) ? "selected" : ""}`}>
-              <input
-                type="checkbox"
-                disabled={contextLoading}
-                checked={(scope === "all" || !venues.length)}
-                onChange={() => changeScope("all")}
-              />
-              Whole dining hall
-            </label>
-            <div className="venue-options">
-              {[...groups].map(([name, ids]) => {
-                const selected = scope !== "all" && scope.includes(name);
-                const count = ids.reduce((n, id) => n + (stationCounts.get(id) ?? 0), 0);
-                return (
-                  <label className={`venue-option ${selected ? "selected" : ""}`} key={name}>
-                    <input
-                      type="checkbox"
-                      disabled={contextLoading}
-                      checked={selected}
-                      onChange={() => toggleVenue(name)}
-                    />
-                    <span>{stationLabel(name)}</span>
-                    <small>{count} {count === 1 ? "food" : "foods"}</small>
-                  </label>
-                );
-              })}
+        <details className="builder-card">
+          <summary className="context-summary">
+            <h1 id="menu-heading">{periodName} at {shortHall}</h1>
+            <svg width="16" height="10" viewBox="0 0 16 10" aria-hidden="true"><path d="m1 1 7 7 7-7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            <small>{activated && serviceDate === today ? "Today" : day}{scope !== "all" && selected.length > 0 && ", " + (selected.length === 1 ? plainStation(stationLabel(selected[0])) : selected.length + " stations")}</small>
+          </summary>
+          <div className="context-panel">
+            <div className="field-grid">
+              <label>
+                <span>Dining hall</span>
+                <select value={hallId} disabled={contextLoading} onChange={(event) => chooseHall(event.target.value)}>
+                  {halls.map((hall) => (
+                    <option value={hall.id} key={hall.id}>{hall.displayName}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>Meal</span>
+                <select value={periodId} disabled={contextLoading} onChange={event => choosePeriod(event.target.value)}>
+                  {periods.map((period) => (
+                    <option value={period.id} key={period.id}>{period.displayName}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>Day</span>
+                <input type="date" value={serviceDate} disabled={contextLoading} onChange={event => chooseDate(event.target.value, true)} />
+              </label>
             </div>
-          </fieldset>
+            {dateExplicit && <button className="today" onClick={() => chooseDate(today, false)}>Back to today</button>}
+            <details className="venue-picker" hidden={venues.length === 0}>
+              <summary>Stations <span>{(scope === "all" || !venues.length)
+                ? "All stations"
+                : `${selected.length} of ${groups.size} selected`}</span></summary>
+              <fieldset>
+                <legend className="sr-only">Filter by station</legend>
+                <label className={`choice-card ${(scope === "all" || !venues.length) ? "selected" : ""}`}>
+                  <input
+                    type="checkbox"
+                    disabled={contextLoading}
+                    checked={(scope === "all" || !venues.length)}
+                    onChange={() => changeScope("all")}
+                  />
+                  Whole dining hall
+                </label>
+                <div className="venue-options">
+                  {[...groups].map(([name, ids]) => {
+                    const selected = scope !== "all" && scope.includes(name);
+                    const count = ids.reduce((n, id) => n + (stationCounts.get(id) ?? 0), 0);
+                    return (
+                      <label className={`venue-option ${selected ? "selected" : ""}`} key={name}>
+                        <input
+                          type="checkbox"
+                          disabled={contextLoading}
+                          checked={selected}
+                          onChange={() => toggleVenue(name)}
+                        />
+                        <span>{plainStation(stationLabel(name))}</span>
+                        <small>{count} {count === 1 ? "food" : "foods"}</small>
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            </details>
+          </div>
         </details>
-      </details>
-      {scopeError && <p role="alert">Station changes only in memory. <button onClick={retryScope}>Retry saving</button></p>}
-      {!!missing.length && !!venues.length && <p className="caution">Missing here: {missing.map(stationLabel).join(", ")}. {selected.length ? "Using only remaining choices." : "Choose an available station above."}</p>}
-      {resume && <p className="caution">You have another meal to review. <button onClick={() => choosePeriod(resume)}>Open {resume}</button>
-        <button onClick={() => { setOverridePeriod(defaultPeriod(hallTimeZone)); setResume(undefined); }}>Stay here</button></p>}
 
-      {historical && <p className="caution">Past menu · Browse for reference. Suggestions and pickup are paused.</p>}
-      <section className="menu-section" aria-labelledby="menu-heading" aria-busy={isLoading}>
-        <div className="section-heading menu-heading-row">
-          <div>
-            <p aria-hidden="true" className="section-kicker sr-only">{!contextReady ? "Loading" : isSample ? "Sample demo" : `Source state: ${displayMenu.source.mode}`}</p>
-            <p className="source-label">{!contextReady ? "Loading" : isSample ? "Sample demo" :
-              ({ live: "Live menu", cached: "Cached menu", stale: "Stale menu", unavailable: "Menu unavailable", sample: "Sample demo" })[displayMenu.source.mode]}</p>
-            <h1 id="menu-heading" className="sr-only">{periodName} menu</h1>
-            {displayMenu.source.retrievedAt && <p className="updated">
-              Updated {new Date(displayMenu.source.retrievedAt).toLocaleTimeString("en-US",
-                { hour: "numeric", minute: "2-digit", timeZone: hallTimeZone })} ET
-            </p>}
-          </div>
-          {isLoading || !contextReady ? (
-            <span className="item-count">Loading</span>
-          ) : !pickup && displayMenu.source.mode !== "unavailable" && (
-            <span className="item-count">{displayedItems.length} {displayedItems.length === 1 ? "food" : "foods"}</span>
-          )}
+        <div className={asking ? "stage is-asking" : "stage"}>
+          <PlateArt picks={asking || !ready ? [] : plate.picks} plateKey={revision + JSON.stringify(plate.portions)} onPick={pickup ? undefined : id => open("item", id)} />
         </div>
+      </div>
 
-        {displayMenu.source.completeness === "partial" && (
-          <p className="partial-note">
-            Partial menu · {displayMenu.source.omittedObservationCount} {displayMenu.source.omittedObservationCount === 1 ? "item" : "items"} omitted across all stations.
-          </p>
-        )}
+      <div className="board">
+        {scopeError && <p role="alert" className="caution">This phone isn’t saving your stations. <button onClick={retryScope}>Try again</button></p>}
+        {!!missing.length && !!venues.length && <p className="caution">Not here today: {missing.map(name => plainStation(stationLabel(name))).join(", ")}. {selected.length ? "Using your other stations." : "Pick another station above."}</p>}
+        {resume && <p className="caution">You started {periods.find(p => p.id === resume)?.displayName.toLowerCase()} earlier. <button onClick={() => choosePeriod(resume)}>Open {resume}</button>
+          <button onClick={() => { setOverridePeriod(defaultPeriod(hallTimeZone)); setResume(undefined); }}>Stay here</button></p>}
 
-        {displayMenu.items.length > 0 && !error && <PlateTray key={revision} plate={plate} pickup={pickup} sample={isSample}
-          period={periodName.toLowerCase()} stations={pickupNames} categories={stationNames} stale={displayMenu.source.mode === "stale"}
-          context={[selectedHall?.displayName, periodName, serviceDate].join(" · ")} />}
-        {!pickup && plate.lines.length > 0 && displayMenu.items.length > 0 && <h2 id="foods">{periodName} menu</h2>}
-        {!pickup && displayMenu.items.length > 0 && (
-          <div className="tools">
-            <label className="search">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
-              </svg>
-              <input type="search" placeholder="Search foods" aria-label="Search foods" value={search}
-                onChange={event => setSearch(event.target.value)} />
-            </label>
-            <select aria-label="Sort foods" value={sort} onChange={event => setSort(event.target.value as Sort)}>
-              <option value="menu">Menu order</option>
-              <option value="protein">Most protein</option>
-              <option value="calories">Lowest calories</option>
-              <option value="density">Protein per cal</option>
-            </select>
-          </div>
-        )}
-        {error ? (
-          <div className="empty-state" role="alert">{error}</div>
-        ) : pickup ? null : displayedItems.length === 0 && (!isLoading || displayMenu.source.mode === "unavailable") ? (
-          <div className="empty-state">
-            {!contextReady ? "Loading the selected menu." : displayMenu.source.mode === "unavailable"
-              ? "No validated live or saved menu is available for this context."
-              : displayMenu.items.length > 0
-                ? <>No foods match your filters. {search ? <button onClick={() => setSearch("")}>Clear search</button> :
-                  <button onClick={() => changeScope("all")}>Choose whole dining hall</button>}</>
-              : isSample
-                ? "No sample foods match this context."
-                : displayMenu.items.length === 0
-                  ? displayMenu.source.mode === "live"
-                    ? `PSU lists no ${periodName.toLowerCase()} items.`
-                    : `The saved PSU menu lists no ${periodName.toLowerCase()} items.`
-                  : "No foods are listed for this context."}
-          </div>
-        ) : (
-          <div className={`menu-list ${isLoading ? "is-loading" : ""}`}>
-            {displayedItems.map(item => (
-              <FoodRow key={revision + item.id} item={item} station={scope !== "all" && selected.length === 1 && selected[0] === "South Side Buffet"
-                ? stationNames.get(item.venueId)?.replace(/^SOUTH SIDE BUFFET /i, "") : stationNames.get(item.venueId)} plate={plate} />
-            ))}
-          </div>
-        )}
+        {asking ? (
+          <section className="ticket question" aria-labelledby="question">
+            <h2 id="question">Anything you don’t eat?</h2>
+            <RulesForm avoid={plate.rules.avoid} excluded={plate.rules.excluded} first damaged={plate.rules.invalid} save={plate.saveRules} />
+          </section>
+        ) : hasMenu && contextReady ? (
+          <PlateTicket key={revision} plate={plate} pickup={pickup} sample={isSample} period={period}
+            stations={pickupNames} stale={displayMenu.source.mode === "stale"} open={open} />
+        ) : null}
 
-        <div className="sample-note">
-          {!contextReady ? (
-            <p>Loading the selected menu.</p>
-          ) : isSample ? (
-            <p><strong>{displayMenu.source.label}.</strong> Names and nutrition are illustrative and do not represent today’s Penn State menu.</p>
+        <section className="menu-section" aria-labelledby="foods" aria-busy={isLoading}>
+          <p className="section-kicker sr-only">{!contextReady ? "Loading" : isSample ? "Sample demo" : `Source state: ${displayMenu.source.mode}`}</p>
+          {!pickup && hasMenu && <h2 id="foods">Everything for {period}</h2>}
+          {displayMenu.source.mode !== "unavailable" && displayMenu.source.retrievedAt && !pickup && <p className="updated">
+            {isSample ? "Sample foods, not a real menu" : displayMenu.source.mode === "stale" ? "Earlier menu" : "Menu"}{!isSample && <> from {new Date(displayMenu.source.retrievedAt).toLocaleTimeString("en-US",
+              { hour: "numeric", minute: "2-digit", timeZone: hallTimeZone })}{displayMenu.source.mode === "cached" && ", saved on this device"}</>}
+            {displayMenu.source.completeness === "partial" && `. Partial menu: ${displayMenu.source.omittedObservationCount} unreadable ${displayMenu.source.omittedObservationCount === 1 ? "item" : "items"} left out`}.
+          </p>}
+
+          {hasMenu && historical && !plate.rules.answered && <p className="caution">This list isn’t filtered for allergies or diets yet. <button onClick={() => open("rules")}>Set food rules</button></p>}
+          {!pickup && hasMenu && (
+            <div className="tools">
+              <label className="search">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+                  <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+                </svg>
+                <input type="search" placeholder="Search foods" aria-label="Search foods" value={search}
+                  onChange={event => setSearch(event.target.value)} />
+              </label>
+              {numbersOn && <select aria-label="Sort foods" value={sort} onChange={event => setSort(event.target.value as Sort)}>
+                <option value="menu">By station</option>
+                <option value="protein">Most protein</option>
+                <option value="calories">Lowest calories</option>
+                <option value="density">Most protein per calorie</option>
+              </select>}
+            </div>
+          )}
+          {error ? (
+            <div className="empty-state" role="alert">{error}</div>
+          ) : pickup ? null : displayedItems.length === 0 && (!isLoading || displayMenu.source.mode === "unavailable") ? (
+            <div className="empty-state">
+              {!activated || !contextReady || isLoading && !unavailable ? "Finding today’s menu." : displayMenu.source.mode === "unavailable"
+                ? <><strong>No {period} menu at {shortHall} {serviceDate === today ? "right now" : "that day"}.</strong> Pick another hall above, or look at{" "}
+                  {periods.filter(p => p.id !== periodId).map((p, i, all) => <span key={p.id}>{i > 0 && (i === all.length - 1 ? " or " : ", ")}<button onClick={() => choosePeriod(p.id)}>{p.displayName.toLowerCase()}</button></span>)}.</>
+                : displayMenu.items.length > 0
+                  ? <>No foods match. {search ? <button onClick={() => setSearch("")}>Clear search</button> :
+                    <button onClick={() => changeScope("all")}>Show the whole dining hall</button>}</>
+                : isSample
+                  ? "No sample foods match this context."
+                  : displayMenu.source.mode === "live"
+                    ? `PSU lists no ${period} items.`
+                    : `The saved PSU menu lists no ${period} items.`}
+            </div>
           ) : (
-            <p>
-              <strong>{displayMenu.source.label}.</strong>{" "}
-              {displayMenu.source.retrievedAt && `Retrieved ${formatRetrievedAt(displayMenu.source.retrievedAt)} (${formatAge(displayMenu.source.retrievedAt)}). `}
-              {displayMenu.source.warning && `${displayMenu.source.warning} `}
-              {displayMenu.source.completeness === "partial" && (
-                <strong>
-                  This snapshot is partial: {displayMenu.source.omittedObservationCount} {displayMenu.source.omittedObservationCount === 1 ? "source item was" : "source items were"} omitted because PSU did not provide a trustworthy display name.{" "}
-                </strong>
-              )}
-              {displayMenu.source.sourceUrl && (
-                <a href={displayMenu.source.sourceUrl} target="_blank" rel="noreferrer">View the public source.</a>
-              )}{" "}
-              LionLog is independent and is not affiliated with or endorsed by Penn State.
-            </p>
+            <div className={`menu-list ${isLoading ? "is-loading" : ""}`}>
+              {rows.map((item, index) => {
+                const name = plainStation(stationNames.get(item.venueId) ?? "Station");
+                const heading = effectiveSort === "menu" && rows[index - 1]?.venueId !== item.venueId;
+                return <Fragment key={revision + item.id}>
+                  {heading && <h3 className="station-title">{name}</h3>}
+                  <FoodRow item={item} station={stationNames.get(item.venueId) ?? ""} plate={plate} numbers={numbersOn} />
+                </Fragment>;
+              })}
+              {hiddenCount > 0 && <button className="show-hidden" aria-expanded={showHidden} onClick={() => setShowHidden(!showHidden)}>
+                {showHidden ? `Hide the ${hiddenCount} that don’t fit your food rules` : `${hiddenCount} hidden by your food rules. Show them`}</button>}
+            </div>
           )}
-        </div>
-      </section>
+        </section>
 
-      <footer className="milestone-note">
-        <span>v0.5.0</span>
-        <p>Cached public-menu delivery · no official PSU API.</p>
-      </footer>
+        <footer className="about">
+          <div className="sample-note">
+            {!contextReady ? (
+              <p>Loading the selected menu.</p>
+            ) : isSample ? (
+              <p><strong>{displayMenu.source.label}.</strong> Names and nutrition are illustrative and do not represent today’s Penn State menu.</p>
+            ) : (
+              <p>
+                <strong>{displayMenu.source.label}.</strong>{" "}
+                {displayMenu.source.retrievedAt && `Retrieved ${formatRetrievedAt(displayMenu.source.retrievedAt)} (${formatAge(displayMenu.source.retrievedAt)}). `}
+                {displayMenu.source.warning && `${displayMenu.source.warning} `}
+                {displayMenu.source.completeness === "partial" && (
+                  <strong>
+                    This snapshot is partial: {displayMenu.source.omittedObservationCount} {displayMenu.source.omittedObservationCount === 1 ? "source item was" : "source items were"} omitted because PSU did not provide a trustworthy display name.{" "}
+                  </strong>
+                )}
+                {displayMenu.source.sourceUrl && (
+                  <a href={displayMenu.source.sourceUrl} target="_blank" rel="noreferrer">View the public source.</a>
+                )}{" "}
+                LionLog is independent and is not affiliated with or endorsed by Penn State.
+              </p>
+            )}
+            <p>Plates are general suggestions, not medical advice. Everything you choose stays on this device.</p>
+          </div>
+          <details className="data-mode">
+            <summary>Menu source</summary>
+            <p>Browse published Penn State menus or try sample foods. LionLog never switches to the demo automatically.</p>
+            <div className="mode-options">
+              <button type="button" aria-pressed={dataMode === "live"} onClick={() => void chooseDataMode("live")}>PSU snapshots</button>
+              <button type="button" aria-pressed={dataMode === "sample"} onClick={() => void chooseDataMode("sample")}>Sample demo</button>
+            </div>
+          </details>
+          <p className="version">v0.6.0</p>
+        </footer>
+      </div>
+      {panel && <PlateSheets plate={plate} panel={panel} itemId={itemId} stations={pickupNames} stale={displayMenu.source.mode === "stale"} open={open} dismiss={() => setPanel(null)} />}
     </main>
   );
 }

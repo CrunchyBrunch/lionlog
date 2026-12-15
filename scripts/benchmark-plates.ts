@@ -4,7 +4,9 @@ import path from "node:path";
 import assert from "node:assert/strict";
 import { validatePsuSnapshotStructure } from "../infrastructure/psu/snapshot-contract.ts";
 import { PsuMenuProvider } from "../infrastructure/psu/psu-menu-provider.ts";
-import { resolveStations } from "../domain/stations.ts";
+import { resolveStations, stationLabel } from "../domain/stations.ts";
+import { guide, usualAmounts } from "../domain/food-guide.ts";
+import type { MenuItem } from "../domain/dining.ts";
 import { eligible, optionsFor, rankPlates, role, sameFood, targetError, type MealRequest } from "../domain/recommendation.ts";
 import { plateTotals, type Goals, type Portions } from "../domain/plate.ts";
 
@@ -63,8 +65,9 @@ for (const entry of read("catalog.json").snapshots) {
   const { menu, venues } = await provider.getMenuSelection({ ...snapshot.query, venueIds: [] });
   const stations = resolveStations(venues, "all").allowed;
   assert.equal(menu.source.mode, "cached");
+  const counter = (item: MenuItem) => stationLabel(stations.get(item.venueId) ?? "");
   for (const goal of goals) {
-    const request: MealRequest = { menu, goals: goal, stations, excluded: [], diet: "any", locks: {} };
+    const request: MealRequest = { menu, goals: goal, stations, excluded: [], avoid: [], locks: {} };
     const baseline = greedy(request);
     const start = performance.now();
     const ranked = rankPlates(request);
@@ -74,7 +77,7 @@ for (const entry of read("catalog.json").snapshots) {
       assert.ok(Object.keys(plate).length <= 3);
       for (const [id, n] of Object.entries(plate)) {
         const item = menu.items.find(food => food.id === id)!;
-        assert.ok(eligible(item, request) && optionsFor(item).includes(n));
+        assert.ok(eligible(item, request) && (optionsFor(item, counter(item)).includes(n) || usualAmounts(item, guide(item, counter(item)).part, guide(item).look).includes(n)));
       }
     }
     const names = menu.items.filter(i => ranked[0][i.id]).map(i => i.food.name);

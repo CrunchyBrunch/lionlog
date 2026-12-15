@@ -6,7 +6,7 @@ import test from "node:test";
 import vm from "node:vm";
 
 const projectRoot = path.resolve(import.meta.dirname, "..");
-const releaseVersion = "0.5.0";
+const releaseVersion = "0.6.0";
 
 async function pngDimensions(relativePath) {
   const data = await readFile(path.join(projectRoot, relativePath));
