@@ -341,7 +341,7 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
             </svg>
             LionLog
           </a>
-          {plate.rules.answered && <button className="rules-button" aria-haspopup="dialog" onClick={() => open("rules")}>
+          {plate.rules.answered && <button className="rules-button" aria-haspopup="dialog" aria-label={"Food rules" + (plate.rules.avoid.length ? ": " + rulesSummary(plate.rules.avoid) : "")} onClick={() => open("rules")}>
             <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 4h14M4 8h8M6.5 12h3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
             {rulesSummary(plate.rules.avoid)}</button>}
         </header>
@@ -455,6 +455,7 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
             {displayMenu.source.completeness === "partial" && `. Partial menu: ${displayMenu.source.omittedObservationCount} unreadable ${displayMenu.source.omittedObservationCount === 1 ? "item" : "items"} left out`}.
           </p>}
 
+          {hasMenu && historical && !plate.rules.answered && <p className="caution">This list isn’t filtered for allergies or diets yet. <button onClick={() => open("rules")}>Set food rules</button></p>}
           {!pickup && hasMenu && (
             <div className="tools">
               <label className="search">

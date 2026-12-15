@@ -96,7 +96,7 @@ test("each allergen hides labeled, mentioned and undocumented foods", () => {
     assert.match(avoidReason(food("Dish", { allergens: [key] }), [key])!, /^Contains /, key);
     assert.match(avoidReason(food("Dish", { ingredients: `Water, ${words[key]}, salt` }), [key])!, /^Ingredients mention /, key);
     assert.equal(avoidReason(food("Dish", { ingredients: null }), [key]), "No ingredient list", key);
-    assert.equal(avoidReason(food("Dish", { ingredients: " " }), [key]), "No ingredient list", key);
+    for (const ingredients of [" ", "PLACE HOLDER", "Place Holder - Edge (This is a place holder)", "N/A", "-"]) assert.equal(avoidReason(food("Dish", { ingredients }), [key]), "No ingredient list", key);
     assert.equal(avoidReason(food("Dish", { ingredients: "Water, salt" }), [key]), null, key);
   }
 });
@@ -121,16 +121,29 @@ test("lookalike words do not hide foods that really fit", () => {
   assert.ok(avoidReason(food("Pepper Steak", { ingredients: "Beef, peppers" }), ["beef"]));
   ok("Turkey Bacon", "Turkey Bacon (turkey)", ["pork"]);
   ok("Chicken Parmesan", "Chicken, White Rice Flour, Non Dairy Cream Cheese (coconut oil)", ["dairy"]);
+  ok("Sauteed Fresh Greens", "Swiss Chard, Kale", ["dairy"]);
+  ok("Nosh Dog", "All Beef Hot Dog (Beef Hot Dog (beef, water)), Hot Dog Bun (flour)", ["pork"]);
   ok("Cheese Fries", "worcestershire sauce (vinegar, molasses), tamarind", ["fish", "soy"]);
   ok("Steamed Bun", "Vegan Sriracha Aioli (Vegan Mayo (safflower oil))", ["eggs"]);
   // An imitation excuses only the food it names.
   for (const [rule, ingredients] of [["eggs", "Vegan Mayo, egg yolk"], ["eggs", "Vegan Mayo egg yolk"], ["dairy", "dairy free butter milk solids"],
     ["dairy", "Coconut milk, butter"], ["dairy", "Vegan Cheese, half & half"], ["dairy", "milkfat"], ["eggs", "garlic aioli"], ["wheat-gluten", "gluten free oats, panko"],
     ["wheat-gluten", "enriched flour"], ["fish", "worcestershire sauce, salt"], ["shellfish", "prawns"], ["soy", "tamari"], ["tree-nuts", "almondmilk"],
+    ["fish", "Imitation crab meat, celery"], ["fish", "catfish"], ["shellfish", "crabmeat"], ["tree-nuts", "chopped nuts"], ["peanuts", "mixed nuts"],
+    ["dairy", "Vegetarian Cheese Pizza, sauce"], ["dairy", "Philly Cheesesteak (ribeye, provolone)"], ["dairy", "creamed spinach"], ["eggs", "Meatless Egg Salad"], ["eggs", "dairy free eggs"],
+    ["wheat-gluten", "Water, flour, salt"], ["pork", "bratwurst"], ["pork", "hot dog"], ["beef", "hamburger"], ["beef", "ground chuck"],
     ["pork", "turkey bacon, ham"], ["pork", "gelatin"], ["beef", "chicken steak, beef broth"]] as [Avoid, string][]) {
     assert.ok(avoidReason(food("Dish", { ingredients }), [rule]), rule + ": " + ingredients);
   }
   assert.ok(avoidReason(food("Vegan Peanut Butter Cookie", { ingredients: "Vegan Peanut Butter (peanuts)" }), ["peanuts"]));
+});
+
+test("diet labels do not override a contradicting ingredient", () => {
+  const labeled = (dietaryTraits: FoodItem["dietaryTraits"], ingredients: string) => food("Dish", { dietaryTraits, ingredients });
+  for (const text of ["Sausage, beans", "bone broth", "duck fat", "Meat, lemon"]) assert.ok(avoidReason(labeled(["meatless"], text), ["vegetarian"]), text);
+  for (const text of ["Chicken, white wine", "rum", "gelatin"]) assert.ok(avoidReason(labeled(["halal-friendly"], text), ["halal"]), text);
+  assert.equal(avoidReason(labeled(["halal-friendly"], "Chicken, red wine vinegar"), ["halal"]), null);
+  assert.equal(avoidReason(labeled(["vegan"], "Vegan Gardein Meatballs (soy protein), Vegan Cheese"), ["vegan", "dairy"]), null);
 });
 
 test("diets need a matching label", () => {

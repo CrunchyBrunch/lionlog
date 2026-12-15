@@ -7,9 +7,9 @@ export const PURE_URL = "https://www.psu.edu/news/campus-life/story/pure-dining-
 export function AllergyNote() {
   return (
     <p className="allergy-note">
-      <strong>This can’t tell you a food is safe.</strong> We hide dishes when Penn State’s label or ingredient list names your allergen, or when no ingredients are listed.
-      Labels can be wrong and utensils get shared. If a trace could hurt you, tell the staff, and eat at{" "}
-      <a href={PURE_URL} target="_blank" rel="noreferrer">Pure, on Findlay’s second floor at East</a>. It is certified free of the top nine allergens and gluten.
+      <strong>This can’t tell you a food is safe.</strong> We hide dishes when we find your allergen in Penn State’s label or ingredients, or when no ingredients are listed.
+      We can miss something, labels can be wrong and utensils get shared. If a trace could hurt you, tell the staff, and eat at{" "}
+      <a href={PURE_URL} target="_blank" rel="noreferrer">Pure, on Findlay’s second floor at East</a>. Penn State says it is certified free of the top nine allergens and gluten.
     </p>
   );
 }

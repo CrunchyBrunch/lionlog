@@ -20,7 +20,7 @@ Labels that cannot describe one person’s plate are skipped: more than 1,500 ca
 
 ## Food rules
 
-A dish is hidden when Penn State’s label names the allergen, **or** the ingredient text mentions it, **or** no ingredients are listed. Diet choices need a matching Penn State label and no contradicting ingredient. The same rule covers suggestions, swaps, additions and the menu list. A plate that breaks a rule cannot become a pickup list.
+A dish is hidden when Penn State’s label names the allergen, **or** the ingredient text mentions it, **or** no ingredients are listed. Placeholder text counts as no ingredients. Diet choices need a matching Penn State label and no contradicting ingredient. The same rule covers suggestions, swaps, additions and the menu list. A plate that breaks a rule cannot become a pickup list.
 
 The second check exists because published labels are sometimes wrong. In 877 distinct listings:
 
@@ -29,6 +29,7 @@ The second check exists because published labels are sometimes wrong. In 877 dis
 | Broccoli Cheddar Soup (Pure) | Vegan, halal friendly | Chicken soup base (chicken meat) |
 | Flax Brownie w/Nuts | Vegan, no dairy | Cultured milk |
 | Assorted Crackers | No dairy | Whey |
+| CYO Burger, Made to Order Hot Dog | No allergens | "PLACE HOLDER", now treated as undocumented |
 | Amici’s Lasagna Bolognese | No pork marker | Pork belly, pork sausage |
 
 Report these to Residential Dining. Nothing here detects shared utensils, recipe changes or substitutions. The app says so wherever an allergy is chosen, and points severe allergies to [Pure](https://www.psu.edu/news/campus-life/story/pure-dining-station-earns-certification-verified-allergen-safe-location), which Penn State says is certified free of the top nine allergens and gluten. The text check is deliberately cautious. It can hide a food that would have been fine.

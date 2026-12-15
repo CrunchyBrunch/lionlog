@@ -70,7 +70,6 @@ export function usePlate(menu: Menu, sample: boolean, stations: ReadonlyMap<stri
   const lines = picks.map(p => p.item);
   const totals = plateTotals(lines, portions);
   const mismatch = lines.filter(item => !allowedFood(item, request));
-  const lockedConflict = lines.some(item => locks[item.id] && !eligible(item, request));
   const index = suggestions.findIndex(option => Object.keys(option).length === lines.length &&
     lines.every(item => option[item.id] === portions[item.id]));
   const alternate = suggestions.length && (index === -1 || suggestions.length > 1)
@@ -84,15 +83,18 @@ export function usePlate(menu: Menu, sample: boolean, stations: ReadonlyMap<stri
     setStatus({ key, message });
   }
   function change(item: MenuItem, amount: number) {
-    if (locks[item.id] || (amount !== 0 && isNotice(item.food.name))) return;
-    const next = { ...portions };
-    if (amount === 0) delete next[item.id];
+    if (amount !== 0 && (locks[item.id] || isNotice(item.food.name))) return;
+    const next = { ...portions }, kept = { ...locks };
+    if (amount === 0) {
+      delete next[item.id];
+      delete kept[item.id];
+    }
     else {
       if (!validPortion(item, amount)) return;
       next[item.id] = amount;
     }
     const name = plainName(item.food.name);
-    write({ portions: next, locks, pickup: false, edited: true },
+    write({ portions: next, locks: kept, pickup: false, edited: true },
       amount === 0 ? "Removed " + name : portions[item.id] ? "Changed " + name : "Added " + name);
   }
   function lock(item: MenuItem) {
@@ -107,9 +109,11 @@ export function usePlate(menu: Menu, sample: boolean, stations: ReadonlyMap<stri
   }
   function chooseMode(next: Mode) {
     setMode(next === "numbers" ? null : next);
-    rebuild(next, targetsSet, "New plate");
+    // The caller asks before replacing a plate someone built.
+    if (!(current.edited && lines.length)) rebuild(next, targetsSet, "New plate");
   }
   function saveGoals(values: Goals) {
+    setUndo(null);
     setTargets(Object.keys(values).length ? JSON.stringify(values) : null);
     setMode(Object.keys(values).length ? null : "balanced");
     // Hand-made plates stay. A suggestion follows the new numbers.
@@ -117,6 +121,8 @@ export function usePlate(menu: Menu, sample: boolean, stations: ReadonlyMap<stri
     else setStatus({ key, message: "Numbers saved. Your foods stayed." });
   }
   function saveRules(avoid: readonly Avoid[], excluded: readonly string[]) {
+    // Undo must never bring back a food that the new rules hide.
+    setUndo(null);
     setFilters(JSON.stringify({ avoid, excluded }));
     setStatus({ key, message: "Food rules saved" });
   }
@@ -150,7 +156,7 @@ export function usePlate(menu: Menu, sample: boolean, stations: ReadonlyMap<stri
   return {
     menu, request, key, historical, lines, picks, portions, totals, goals, targetsSet, mode, rules, locks, pickup, alternate, changed, addition,
     notice: status.key === key ? status.message : "",
-    edited: current.edited, mismatch, lockedConflict, lock, change, saveGoals, saveRules, chooseMode, swaps,
+    edited: current.edited, mismatch, lock, change, saveGoals, saveRules, chooseMode, swaps,
     storageError: draftError || goalError || filterError || modeError,
     retry: () => { if (draftError) retryDraft(); if (goalError) retryGoals(); if (filterError) retryFilters(); if (modeError) retryMode(); },
     replace: (next: Portions, message: string, edited: boolean) => write({ portions: next, locks, pickup: false, edited: edited || !!Object.keys(locks).length }, message),

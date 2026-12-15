@@ -112,6 +112,7 @@ select, input[type="date"] {
 .ticket-line svg { width: .55em; height: 1em; color: var(--pugh); }
 .dish strong { display: block; font-size: 1.375rem; line-height: 1.12; }
 .dish small { display: block; margin-top: 2px; color: var(--muted); font-size: .875rem; }
+.dish .breaks { color: var(--ink); font-weight: 600; }
 .amount { color: var(--muted); font-size: .9375rem; white-space: nowrap; }
 .ticket-line.check { grid-template-columns: auto minmax(0, 1fr) auto; min-height: 64px; cursor: pointer; }
 .check input { appearance: none; display: grid; place-items: center; width: 32px; height: 32px; margin: 0; border: 2px solid var(--beaver); border-radius: 50%; cursor: pointer; }

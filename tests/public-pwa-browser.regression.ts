@@ -238,6 +238,12 @@ test("React-controlled historical date and target-wide offline reload use only v
           assert.match(await text(".show-hidden"), /hidden by your food rules/);
           assert.match(await text(".ticket"), /fit your food rules/);
           assert.equal(await count(".accept"), 0, "a plate that breaks a food rule cannot be picked up");
+          assert.equal(await count(".undo"), 0, "undo cannot bring back a plate from before the rule");
+          assert.ok(Number(await count(".ticket-line .breaks")) > 0);
+          await click(".ticket-line");
+          assert.equal(await evaluatePage('document.querySelector(".keep input").checked'), true);
+          assert.equal(await count("dialog .remove"), 1, "a kept food that breaks a rule can still be taken off");
+          await click(".close");
           await click(".rules-button");
           await click("dialog .choices input");
           await click("dialog .primary");

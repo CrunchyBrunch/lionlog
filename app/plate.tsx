@@ -3,7 +3,7 @@ import type { MenuItem } from "../domain/dining.ts";
 import { macros, plateTotals, validPortion, type Goals, type Macro } from "../domain/plate.ts";
 import { plateParts, type Mood } from "../domain/everyday-plate.ts";
 import { guide, isNotice, plainAmount, plainName, plainStation } from "../domain/food-guide.ts";
-import { allergenName, hasAllergy } from "../domain/food-rules.ts";
+import { allergenName, hasAllergy, hasIngredients } from "../domain/food-rules.ts";
 import { hiddenReason } from "../domain/recommendation.ts";
 import { stationLabel } from "../domain/stations.ts";
 import { usePreference, type Plate } from "../application/use-plate.ts";
@@ -146,12 +146,12 @@ export function PlateTicket({ plate, pickup, sample, stale, stations, period, op
         {plate.storageError && <p role="alert" className="caution">This phone isn’t saving changes right now. <button onClick={plate.retry}>Try again</button></p>}
         {plate.changed && <p className="caution">The menu changed, so this is a new plate.</p>}
         {stale && <p className="caution">This menu is from earlier and may be out of date. New plates are paused until a fresh menu loads.</p>}
-        {plate.mismatch.length > 0 && <p className="caution">{plate.mismatch.map(line => plainName(line.food.name)).join(" and ")} {plate.mismatch.length > 1 ? "don’t" : "doesn’t"} fit your food rules or stations. Swap or remove {plate.mismatch.length > 1 ? "them" : "it"} first.</p>}
+        {plate.mismatch.length > 0 && <p className="caution" role="status">{plate.mismatch.map(line => plainName(line.food.name)).join(" and ")} {plate.mismatch.length > 1 ? "don’t" : "doesn’t"} fit your food rules or stations. Swap or remove {plate.mismatch.length > 1 ? "them" : "it"} first.</p>}
 
         {!count ? <>
           <h2 id="plan-title">{plate.edited ? "Your plate is empty" : "No plate to suggest"}</h2>
           <p className="ticket-note">{plate.edited ? "Add foods from the menu below, or start from a suggestion." : plate.historical ? "This menu is for looking back. Plates are for today."
-            : "Nothing listed here fits your food rules and stations. Try another hall, or change your rules."}</p>
+            : "We couldn’t build a plate from the dishes that fit. Try another hall, change your rules, or add foods from the menu below."}</p>
           {plate.alternate && <button className="solid" onClick={another}>Suggest a plate</button>}
         </> : <>
           <h2 id="plan-title">{pickup ? done ? `Enjoy your ${period}` : "Grab these" : plate.edited ? "Your plate" : "Put this on your plate"}</h2>
@@ -166,7 +166,7 @@ export function PlateTicket({ plate, pickup, sample, stale, stations, period, op
                 </label>
               ) : (
                 <button className="ticket-line" key={item.id} onClick={() => open("item", item.id)} aria-haspopup="dialog">
-                  <span className="dish"><strong>{plainName(item.food.name)}</strong>{plate.locks[item.id] && <small>Keeping this</small>}</span>
+                  <span className="dish"><strong>{plainName(item.food.name)}</strong>{plate.mismatch.includes(item) ? <small className="breaks">Doesn’t fit your food rules or stations</small> : plate.locks[item.id] && <small>Keeping this</small>}</span>
                   <span className="amount">{words}</span>
                   <svg width="9" height="16" viewBox="0 0 9 16" aria-hidden="true"><path d="m1 1 7 7-7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
                 </button>
@@ -183,14 +183,14 @@ export function PlateTicket({ plate, pickup, sample, stale, stations, period, op
           </>}
           {numbers && <Numbers totals={plate.totals} goals={plate.goals} />}
           {numbers && plate.totals.some(t => t.missing > 0) && <p className="fine">A dash means Penn State didn’t publish that number for every food here.</p>}
-          {largeMiss && !pickup && <p className="fine">This is the closest fit on today’s menu. It misses one of your numbers by more than 20%.</p>}
+          {largeMiss && !pickup && <p className="fine">{plate.edited ? "Your plate" : "This is the closest fit we found. It"} misses one of your numbers by more than 20%.</p>}
         </>}
 
         {!pickup && !plate.historical && !stale && <>
           <fieldset className="moods">
             <legend className="sr-only">What kind of meal?</legend>
             {modes.map(([mode, label]) => <label key={mode}>
-              <input type="radio" name="mode" checked={plate.mode === mode} onChange={() => mode === "numbers" && !Object.keys(plate.targetsSet).length ? open("goals") : plate.chooseMode(mode)} />
+              <input type="radio" name="mode" checked={plate.mode === mode} onChange={() => mode === "numbers" && !Object.keys(plate.targetsSet).length ? open("goals") : (plate.chooseMode(mode), plate.edited && count > 0 && open("preview"))} />
               <span>{label}</span>
             </label>)}
           </fieldset>
@@ -253,8 +253,8 @@ export function PlateSheets({ plate, panel, itemId, stations, stale, open, dismi
           <button aria-label="More" disabled={locked || !validPortion(item, amount + step)} onClick={() => plate.change(item, amount + step)}>+</button>
         </div></div>
     </div>
-    {!locked && <div className="item-actions">
-      {!stale && !plate.historical && <button className="primary" onClick={() => open("swap", item.id)}>Swap it</button>}
+    {(!locked || plate.mismatch.includes(item)) && <div className="item-actions">
+      {!locked && !stale && !plate.historical && <button className="primary" onClick={() => open("swap", item.id)}>Swap it</button>}
       <button className="secondary remove" onClick={() => { plate.change(item, 0); dismiss(); }}>Take it off</button>
     </div>}
     <label className="keep"><input type="checkbox" checked={locked} onChange={() => plate.lock(item)} /> Keep this when I ask for another plate</label>
@@ -272,8 +272,8 @@ function FoodFacts({ item, plate }: { item: MenuItem; plate: Plate }) {
     <div className="facts">
       {traits.length > 0 && <p>{traits.filter(t => !(t === "meatless" && traits.includes("vegan"))).map(t => traitNames[t]).join(", ")}</p>}
       <p>{food.allergens?.length ? <>Contains <strong>{food.allergens.map(allergenName).join(", ")}</strong>, according to Penn State’s label.</>
-        : food.ingredients ? "Penn State’s label names no major allergens. That is not a promise." : "Penn State published no allergen or ingredient details for this."}</p>
-      {food.ingredients && <details><summary>Ingredients</summary><p>{food.ingredients}</p></details>}
+        : hasIngredients(food) ? "Penn State’s label names no major allergens. That is not a promise." : "Penn State published no allergen or ingredient details for this."}</p>
+      {hasIngredients(food) && <details><summary>Ingredients</summary><p>{food.ingredients}</p></details>}
     </div>
     <dl className="numbers">{macros.map(key => (
       <div key={key}><dt>{names[key]}</dt><dd><strong>{serving.nutrition[key] === null ? "—" : Math.round(serving.nutrition[key]!) + units(key)}</strong></dd></div>
