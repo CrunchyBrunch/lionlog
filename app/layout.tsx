@@ -1,16 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Rokkitt } from "next/font/google";
 import { PwaRegister } from "./pwa-register";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const display = Rokkitt({
+  variable: "--font-display",
   subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
+  weight: ["600", "700"],
 });
 
 export const viewport: Viewport = {
@@ -21,8 +17,8 @@ export const viewport: Viewport = {
   themeColor: "#001E44",
 };
 
-const title = "LionLog — dining hall meal builder";
-const description = "Turn an available dining hall menu into a practical meal.";
+const title = "LionLog: what to eat at Penn State right now";
+const description = "Opens to a balanced plate from today’s dining hall menu. Filters for allergies, vegan, vegetarian and halal.";
 const metadataBase = publicApplicationUrl();
 
 export const metadata: Metadata = {
@@ -47,7 +43,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" data-lionlog-shell={process.env.LIONLOG_SHELL_REVISION ?? "development"}>
+    <html lang="en" className={display.variable} data-lionlog-shell={process.env.LIONLOG_SHELL_REVISION ?? "development"}>
       <head>
         <link rel="manifest" href="./manifest.webmanifest" />
         <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
@@ -55,7 +51,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <meta name="apple-mobile-web-app-title" content="LionLog" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
       </head>
-      <body className={`${geistSans.variable} ${geistMono.variable}`}>
+      <body>
         <PwaRegister />
         {children}
       </body>

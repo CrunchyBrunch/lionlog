@@ -1,5 +1,7 @@
 import type { MealPeriod, Menu } from "../domain/dining.ts";
 import { macros, validPortion, type Goals, type Portions } from "../domain/plate.ts";
+import { isAvoid, type Avoid } from "../domain/food-rules.ts";
+import { moods, type Mood } from "../domain/everyday-plate.ts";
 
 export function defaultPeriod(zone: string, now = new Date()) {
   const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", hour: "2-digit" }).format(now));
@@ -38,6 +40,12 @@ export function restoreGoals(raw: string | null): Goals {
   return goals;
 }
 
+/** Exact targets remain the default for students who already saved them. */
+export function restoreMode(raw: string | null, goals: Goals): Mood | "numbers" {
+  if ((moods as readonly string[]).includes(raw ?? "")) return raw as Mood;
+  return Object.keys(goals).length ? "numbers" : "balanced";
+}
+
 export function plateKey(menu: Menu) {
   const { hallId, mealPeriodId, serviceDate } = menu.query;
   return JSON.stringify([menu.source.mode === "sample" ? "sample" : "live",
@@ -73,16 +81,21 @@ export function restoreDraft(raw: string | null, menu: Menu): Draft | null {
   } catch { return null; }
 }
 
-export function restoreFilters(raw: string | null) {
-  if (!raw) return { diet: "any" as const, excluded: [] as string[], invalid: false };
+export interface FoodRules { avoid: Avoid[]; excluded: string[]; invalid: boolean; answered: boolean }
+
+export function restoreFilters(raw: string | null): FoodRules {
+  if (!raw) return { avoid: [], excluded: [], invalid: false, answered: false };
   try {
-    const { diet, excluded } = JSON.parse(raw);
-    if ((diet === "any" || diet === "meatless" || diet === "vegan") &&
-      Array.isArray(excluded) && excluded.every(n => typeof n === "string")) {
-      return { diet: diet as "any" | "meatless" | "vegan", excluded: excluded as string[], invalid: false };
+    const { diet, avoid, excluded } = JSON.parse(raw);
+    if (Array.isArray(excluded) && excluded.every(n => typeof n === "string")) {
+      if (Array.isArray(avoid) && avoid.every(isAvoid)) return { avoid: [...new Set(avoid)], excluded, invalid: false, answered: true };
+      // Earlier versions stored one diet and never asked about allergies. Keep the answer and ask once.
+      if (avoid === undefined && ["any", "meatless", "vegan"].includes(diet)) {
+        return { avoid: diet === "any" ? [] : [diet === "vegan" ? "vegan" : "vegetarian"], excluded, invalid: false, answered: false };
+      }
     }
-  } catch { /* Require a review before generating with damaged exclusions. */ }
-  return { diet: "any" as const, excluded: [] as string[], invalid: true };
+  } catch { /* Ask again before suggesting food with damaged rules. */ }
+  return { avoid: [], excluded: [], invalid: true, answered: false };
 }
 
 // Retain a previous revision for a validated rollback. Only identifiers and

@@ -1,27 +1,31 @@
 import type { Menu, MenuItem } from "./dining.ts";
 import { macros, validPortion, type Goals, type Portions } from "./plate.ts";
+import { guide, isNotice, plausible, usualAmounts } from "./food-guide.ts";
+import { avoidReason, type Avoid } from "./food-rules.ts";
+import { stationLabel } from "./stations.ts";
 
 export interface MealRequest {
   menu: Menu;
   stations: ReadonlyMap<string, string>;
   goals: Goals;
   excluded: readonly string[];
-  diet: "any" | "meatless" | "vegan";
+  avoid: readonly Avoid[];
   locks: Portions;
 }
 
-export function isNotice(name: string) {
-  return /\b(var(?:y|ies) daily|we proudly serve|student farm features|please ask about allergens)\b/i.test(name);
+export { isNotice };
+
+/** Why a dish is hidden by what the student told us, or null. */
+export function hiddenReason(item: MenuItem, request: Pick<MealRequest, "excluded" | "avoid">) {
+  return request.excluded.includes(item.food.name.toLowerCase()) ? "You skipped this" : avoidReason(item.food, request.avoid);
 }
 
 export function allowedFood(item: MenuItem, request: MealRequest) {
   const { food, availability } = item;
-  const { menu, stations, excluded, diet } = request;
+  const { menu, stations } = request;
   return stations.has(item.venueId) && availability.mealPeriodId === menu.query.mealPeriodId
     && availability.serviceDate === menu.query.serviceDate
-    && !isNotice(food.name) && !excluded.includes(food.name.toLowerCase())
-    && (diet === "any" || food.dietaryTraits?.includes(diet) === true ||
-      (diet === "meatless" && food.dietaryTraits?.includes("vegan") === true));
+    && !isNotice(food.name) && hiddenReason(item, request) === null;
 }
 
 export function eligible(item: MenuItem, request: MealRequest) {
@@ -29,21 +33,17 @@ export function eligible(item: MenuItem, request: MealRequest) {
   return ["live", "cached", "sample"].includes(request.menu.source.mode)
     && allowedFood(item, request) && !!serving?.displayLabel.trim()
     && !/unavailable|unknown/i.test(serving.displayLabel)
-    && !/^(CYO |Made to Order |Weigh and Pay |PSU Bakery Items|Nacho Bar Toppings)/i.test(item.food.name)
+    && guide(item, stationLabel(request.stations.get(item.venueId)!)).part !== "custom"
     && validPortion(item, 1)
     && macros.every(k => request.goals[k] === undefined || Number.isFinite(serving.nutrition[k]));
 }
 
-// A small positive list keeps beverages, dressings and miscellaneous listings
-// out of automatically assembled meals. Unclassified foods remain browsable.
-export function role({ food }: MenuItem) {
-  const name = food.name;
-  if (food.tags?.includes("protein") || /\b(chicken|turkey|beef|brisket|tofu|fish|salmon|eggs?|omelet\w*|lentils?|pork|ham|burger|sandwich|wrap|pizza|pasta|ravioli|penne|lasagna|tortellini|cavatappi|bowl|steak|shrimp|enchiladas?|quesadilla|hot dog|meatballs?|oats|oatmeal|pancakes?|french toast|waffles?)\b/i.test(name)
-    && !/\b(topping|broth|gravy|dressing|bar|seasoning)\b/i.test(name)) return "main";
-  if (food.tags?.some(tag => tag === "vegetable" || tag === "grain")
-    || /\b(potato(es)?|rice|greens|carrots?|broccoli|quinoa|green beans|salad|fruit|peas|squash|spinach|muffin|corn|vegetables|cauliflower|beans|fries|naan|apple|banana|toast|hash browns)\b/i.test(name)
-    && !/\b(toppings?|dressing|bar|pie|cake|cookie|syrup|juice|tea)\b/i.test(name)) return "side";
-  return "other";
+// Beverages, dressings, desserts and unrecognized listings stay out of assembled meals.
+// Every listed food remains browsable.
+export function role(item: MenuItem, station = "") {
+  const { part } = guide(item, station);
+  if (part === "meal" || part === "protein") return "main";
+  return ["starch", "veg", "fruit", "dairy"].includes(part) ? "side" : "other";
 }
 
 const floors = { calories: 100, proteinG: 10, carbsG: 10, fatG: 5 };
@@ -66,9 +66,9 @@ export function sameFood(a: MenuItem, b: MenuItem) {
     pattern.test(a.food.name) && pattern.test(b.food.name));
 }
 
-export function optionsFor(item: MenuItem) {
+export function optionsFor(item: MenuItem, station = "") {
   // A fraction always multiplies the whole label. Never parse "2 1/2 OZ" as 2 oz.
-  const amounts = role(item) === "side" && /\b(oz|ozl|scoop|cup|grams?)\b/i.test(item.food.servings[0].displayLabel)
+  const amounts = role(item, station) === "side" && /\b(oz|ozl|scoop|cup|grams?)\b/i.test(item.food.servings[0].displayLabel)
     ? [1, 0.5, 1.5] : [1];
   return amounts.filter(amount => validPortion(item, amount));
 }
@@ -85,9 +85,14 @@ export function rankPlates(request: MealRequest): Portions[] {
     if (Object.hasOwn(locks, item.id)) {
       if (!validPortion(item, locks[item.id])) return [];
       fixed.push({ item, amount: locks[item.id], station });
-    } else if (role(item) === "main") mains.push({ item, amount: 1, station });
-    else if (role(item) === "side") {
-      for (const amount of optionsFor(item)) sides.push({ item, amount, station });
+    } else if (item.food.servings[0].nutrition.calories !== null && !plausible(item)) {
+      continue;
+    } else if (role(item, stationLabel(station)) === "main") {
+      const { part, look } = guide(item, stationLabel(station));
+      for (const amount of usualAmounts(item, part, look)) if (validPortion(item, amount)) mains.push({ item, amount, station });
+    }
+    else if (role(item, stationLabel(station)) === "side") {
+      for (const amount of optionsFor(item, stationLabel(station))) sides.push({ item, amount, station });
     }
   }
   if (fixed.length !== Object.keys(locks).length || fixed.length > 3) return [];

@@ -1,4 +1,6 @@
-# Suggested plates · v0.5.0
+# Exact targets · v0.5.0, updated in v0.6.0
+
+> v0.6.0 moved this planner behind **My numbers**. Students without targets get [everyday plates](everyday-plates.md). Food sorting, food rules and usual portions are now shared with that planner, so the name rules, diet labels and portion limits described below are superseded. Same 16 frozen menus, recomputed on the December 15 release: the median normalized error for the seven profiles fell from 0.024 to 0.008, and for the 256-case grid from 0.058 to 0.018.
 
 [Approved design and research](https://github.com/CrunchyBrunch/lionlog/blob/a2825ba29bf1251d6fc2d8a8f5f6d0df510fba2d/docs/v0.5.0-ux/README.md) · [Design review #52](https://github.com/CrunchyBrunch/lionlog/pull/52)
 

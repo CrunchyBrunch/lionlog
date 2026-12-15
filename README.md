@@ -1,8 +1,8 @@
 # LionLog
 
-LionLog v0.5.0 suggests one editable plate for the current dining hall, meal and station choices. Set one or more meal targets or browse and add foods manually. A returning student with saved targets and an eligible menu gets a suggestion automatically. Tap a food to change its portion, lock it, remove it or compare swaps. **Use this plate** opens a pickup list by station.
+LionLog v0.6.0 opens to a plate. A student picks a dining hall, answers one question ("Anything you don’t eat?") and sees a drawing of a balanced meal from today’s menu, with the foods and counters to visit. No targets or nutrition knowledge are needed. Numbers stay hidden until asked for, and students who track macros can still set exact targets.
 
-The planner uses posted portions. Fractional servings are estimates. Missing nutrients make totals incomplete. Label requirements and exact food exclusions guide suggestions. They cannot verify allergy safety. Goals, station choices and drafts stay on this device. There are no accounts or consumption logs. See [planner behavior and offline evaluation](docs/suggested-plates.md).
+**Another plate** offers a different meal. Tap a food to swap it, change the amount or keep it. **Get this plate** turns it into a checklist by counter. Allergy and diet filters use both Penn State’s labels and the ingredient text, and hide undocumented foods. They cannot establish that a food is safe. Answers, stations and plates stay on this device. There are no accounts or consumption logs. See [how plates are chosen](docs/everyday-plates.md) and [exact targets](docs/suggested-plates.md).
 
 The PWA does not scrape Penn State. Manual ingestion retrieves and parses source HTML outside React, validates a versioned JSON snapshot, and stores it under the ignored `work/` cache. A separate manual export validates that output again and writes a static catalog and independently loadable snapshots. Browser-delivered JavaScript and JSON are public and contain no client secret.
 

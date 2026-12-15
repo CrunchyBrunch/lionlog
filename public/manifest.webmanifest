@@ -1,7 +1,7 @@
 {
   "name": "LionLog — Dining Hall Meal Builder",
   "short_name": "LionLog",
-  "description": "Build a practical dining hall meal from validated menu snapshots or clearly labeled sample data.",
+  "description": "Opens to a balanced plate from today’s dining hall menu, with filters for allergies and diets.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

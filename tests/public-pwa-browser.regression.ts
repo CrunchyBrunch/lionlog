@@ -10,6 +10,7 @@ import { parsePsuMenuHtml } from "../infrastructure/psu/menu-parser.ts";
 import { parsePsuNutritionHtml } from "../infrastructure/psu/nutrition-parser.ts";
 import { catalogEntryForSnapshot, PSU_CATALOG_VERSION, validatePsuPublicationCatalog } from "../infrastructure/psu/publication-catalog.ts";
 import { buildPsuSnapshot } from "../infrastructure/psu/snapshot-schema.ts";
+import { plainStation } from "../domain/food-guide.ts";
 import { verifyBrowserSession } from "../scripts/verify-public-pwa.mjs";
 
 const projectRoot = path.resolve(import.meta.dirname, "..");
@@ -180,44 +181,68 @@ test("React-controlled historical date and target-wide offline reload use only v
             && (state as { itemNames?: unknown[] }).itemNames!.length > 0);
           const click = (selector: string) => evaluatePage(`document.querySelector(${JSON.stringify(selector)}).click()`);
           assert.equal(await evaluatePage('document.querySelector(".tray") === null'), true);
+          const text = (selector: string) => evaluatePage(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ""`).then(String);
+          const count = (selector: string) => evaluatePage(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
+          // A first visit asks one question. No food is suggested before it is answered.
+          assert.match(await text("#question"), /Anything you don’t eat\?/);
+          assert.equal(await count(".ticket-line, .add, .accept, .another"), 0);
           await click(".food-copy button");
-          assert.ok(await evaluatePage('document.querySelector("dialog[open]").innerText.includes("Carbs")'));
-          await click("dialog .primary");
-          await click(".tray-button");
-          await click(".plate-actions button");
-          assert.equal(await evaluatePage('document.querySelector(".goals details").open'), false);
-          await click(".goals summary");
-          assert.ok(await evaluatePage('document.querySelector(".goals select").getBoundingClientRect().width > 0'));
-          await click(".goals summary");
+          assert.ok((await text("dialog[open]")).includes("Carbs"));
+          assert.equal(await count("dialog .primary"), 0, "foods cannot be added before the question is answered");
+          await click(".close");
+          assert.equal(await text(".question .primary"), "I eat everything");
+          await click(".question .primary");
+          assert.equal(await text("#plan-title"), "Put this on your plate");
+          assert.ok(Number(await count(".ticket-line")) >= 2, "one answer produces a whole plate");
+          assert.doesNotMatch(await text(".ticket"), /\d+ ?(?:g|cal)\b|calories/i, "numbers stay hidden until asked for");
+          assert.match(String(await evaluatePage('document.querySelector(".plate-art").getAttribute("aria-label")')), /^Drawing of a plate with /);
+          await click(".ticket-note .link");
+          assert.match(await text(".ticket .numbers"), /Calories[\s\S]*Protein/);
+          await click(".ticket-note .link");
+          assert.equal(await count(".ticket .numbers"), 0);
+          // Exact targets stay available to students who track them.
+          await click(".moods label:last-child input");
           await evaluatePage('document.querySelector("input[name=calories]").value = "600"');
           await click(".goals .primary");
-          await click(".stepper button:last-child");
-          assert.equal(await evaluatePage('document.querySelector(".macro-grid strong").textContent'), "360");
-          assert.match(String(await evaluatePage('document.querySelector(".macro-grid").innerText')), /240 left/);
-          await click(".remove");
-          await click(".undo button");
-          assert.equal(await evaluatePage('document.querySelector(".stepper strong").textContent'), "1.5");
-          await click(".plate-actions button:last-child");
-          await click("dialog .primary");
-          await click(".ticket-actions .solid");
-          assert.match(String(await evaluatePage('document.querySelector(".ticket-head").textContent')), /Suggested dinner/);
-          const originalFood = await evaluatePage('document.querySelector(".ticket-line strong").textContent');
+          assert.match(await text(".ticket .numbers"), /600/);
+          const originalFood = await text(".ticket-line strong");
           await click(".ticket-line");
-          assert.equal(await evaluatePage('document.querySelector(".plate-actions") === null'), true);
-          await click(".plate-line button[aria-pressed]");
+          const originalAmount = await text(".stepper strong");
+          await click(".stepper button:last-child");
+          assert.notEqual(await text(".stepper strong"), originalAmount);
           await click(".close");
-          await click(".ticket-actions button");
+          assert.equal(await text("#plan-title"), "Your plate");
+          await click(".undo button");
+          await click(".ticket-line");
+          assert.equal(await text(".stepper strong"), originalAmount, "undo restores the amount");
+          await click(".keep input");
+          await click(".close");
+          await click(".another");
+          assert.match(await text("dialog[open]"), /Replace your plate\?/, "an edited plate is never replaced without asking");
           await click("dialog .primary");
-          assert.equal(await evaluatePage('document.querySelector(".ticket-line strong").textContent'), originalFood);
-          assert.match(String(await evaluatePage('document.querySelector(".ticket-line small").textContent')), /Locked/);
+          assert.ok((await text(".ticket")).includes(originalFood), "a kept food survives a new plate");
+          assert.match(await text(".ticket"), /Keeping this/);
           await click(".accept");
-          assert.match(String(await evaluatePage('document.querySelector(".ticket").textContent')), /Nothing is logged as eaten/);
-          assert.equal(await evaluatePage('document.querySelector(".tray-button, .tools, .food-row, .item-count") === null'), true);
-          assert.equal(await evaluatePage('document.querySelector(".ticket details").open'), false);
-          await click(".ticket summary");
-          assert.match(String(await evaluatePage('document.querySelector(".ticket .comparison").innerText')), /600/);
+          assert.match(await text(".ticket"), /Nothing is logged as eaten/);
+          assert.equal(await count(".another, .tools, .food-row"), 0);
+          await click(".check input");
+          assert.equal(await count(".check input:checked"), 1);
           await click(".accept");
           assert.ok(await evaluatePage('document.querySelector(".food-row").getBoundingClientRect().width > 0'));
+          // Sample foods publish no ingredients, so any allergy must hide all of them.
+          await click(".rules-button");
+          await click("dialog .choices input");
+          assert.match(await text("dialog .allergy-note"), /can’t tell you a food is safe/);
+          await click("dialog .primary");
+          assert.equal(await count(".food-row"), 0, "undocumented foods stay hidden with an allergy");
+          assert.match(await text(".show-hidden"), /hidden by your food rules/);
+          assert.match(await text(".ticket"), /fit your food rules/);
+          assert.equal(await count(".accept"), 0, "a plate that breaks a food rule cannot be picked up");
+          await click(".rules-button");
+          await click("dialog .choices input");
+          await click("dialog .primary");
+          assert.ok(Number(await count(".food-row")) > 0);
+          await evaluatePage(`document.querySelector(".context-summary").click()`);
           await evaluatePage(`document.querySelector(".venue-picker summary").click()`);
           assert.equal(await evaluatePage(`(() => {
             const shell = document.querySelector(".site-shell");
@@ -282,7 +307,7 @@ test("React-controlled historical date and target-wide offline reload use only v
           assert.equal((await waitForState((state) => state.selectedDate === "2026-08-31")).selectedDate, "2026-08-31");
           await waitForState((state) => (state as { itemNames?: unknown[] }).itemNames?.length === itemNames.length);
           assert.deepEqual(await evaluatePage(`([...document.querySelectorAll(".venue-option span")].map((node) => node.textContent))`),
-            snapshot.stations.map((station) => station.displayName));
+            snapshot.stations.map((station) => plainStation(station.displayName)));
           // Historical dates must inherit a saved limit even if that venue is absent.
           await evaluatePage(`localStorage.setItem("lionlog.v4.live.stations.psu:campus:11", JSON.stringify(["Missing station"]));
             window.dispatchEvent(new Event("storage"))`);
@@ -305,13 +330,13 @@ test("React-controlled historical date and target-wide offline reload use only v
           await waitForState((state) => state.selectedDate === "2026-09-01"
             && (state as { itemNames?: string[] }).itemNames?.includes("Fixture Dinner Chicken") === true);
           assert.deepEqual(await evaluatePage(`([...document.querySelectorAll(".venue-option span")].map((node) => node.textContent))`),
-            ["GRILLERS", "VEGETABLES/STARCHES"]);
+            ["Grillers", "Vegetables/Starches"]);
           assert.equal(dinnerSnapshot.stations[0].displayName, "GRILLERS (0)");
           assert.equal(await evaluatePage(`document.querySelector(".venue-option small").textContent`), "1 food");
-          assert.equal(await evaluatePage(`document.querySelector(".food-row .food-copy p").textContent.includes("(0)")`), false);
+          assert.equal(await evaluatePage(`document.querySelector(".menu-list").textContent.includes("(0)")`), false);
           assert.equal(await evaluatePage(`document.querySelectorAll(".venue-option input:checked").length`), 0,
             "meal/date change clears the old station filter");
-          assert.equal(await evaluatePage(`document.querySelector(".food-row .food-copy p").textContent.includes("GRILLERS")`), true);
+          assert.equal(await evaluatePage(`document.querySelector(".menu-list .station-title").textContent`), "Grillers");
           await evaluatePage(`document.querySelector(".venue-option input").click()`);
           await chooseDate("2026-08-31");
           await evaluatePage(`(() => { const select = document.querySelectorAll("select")[1];

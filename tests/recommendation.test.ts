@@ -23,7 +23,7 @@ const buffet = ["South Side Buffet"];
 const menu: Menu = { query, items: [main, potato, greens, muffin, other], source: { mode: "live", label: "Published",
   snapshotId: "one", freshUntil: "2026-12-15T00:00:00Z", retainUntil: "2026-12-16T00:00:00Z" } };
 const request: MealRequest = { menu, stations: resolveStations(venues, buffet).allowed,
-  goals: { calories: 560, proteinG: 48 }, locks: {}, excluded: [], diet: "any" };
+  goals: { calories: 560, proteinG: 48 }, locks: {}, excluded: [], avoid: [] };
 
 test("whole posted servings, stable alternatives and one physical buffet beat an out-of-scope exact fit", () => {
   const result = rankPlates(request);
@@ -71,7 +71,7 @@ test("locks, food exclusions, diet labels and requested nutrients are hard const
   assert.ok(plates.length > 1 && plates.every(p => p[greens.id] === 1.5));
   for (const invalid of [{ locks: { absent: 1 } }, { locks: { [other.id]: 1 } },
     { locks: { [greens.id]: -1 } }, { excluded: ["fresh greens"] }, { excluded: ["grilled chicken"] },
-    { diet: "vegan" as const }]) assert.deepEqual(rankPlates({ ...locked, ...invalid }), []);
+    { avoid: ["vegan" as const] }, { avoid: ["peanuts" as const] }]) assert.deepEqual(rankPlates({ ...locked, ...invalid }), []);
   const unknown = item("Tofu", "a", "1 scoop", 150, null, 0, 7);
   assert.ok(!eligible(unknown, request));
   assert.ok(eligible(unknown, { ...request, goals: { carbsG: 0 } }));
