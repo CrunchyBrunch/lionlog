@@ -34,34 +34,36 @@ export function hasAllergy(avoid: readonly Avoid[]) {
 // without a dairy label. The ingredient text is a second, independent reason to hide a dish.
 // A false match only hides one more dish, so these patterns deliberately err toward hiding.
 const mentions: Readonly<Record<string, RegExp>> = {
-  peanuts: /peanut/i,
-  "tree-nuts": /\b(almonds?|walnuts?|pecans?|cashews?|pistachios?|hazelnuts?|macadamias?|pine ?nuts?|brazil nuts?|tree nuts?|praline|marzipan|nutella)\b/i,
-  dairy: /\b(milk|cheeses?|butter|buttermilk|cream|whey|casein\w*|yogurt|lactose|parmesan|mozzarella|cheddar|ricotta|feta|paneer|ghee)\b/i,
-  eggs: /\b(eggs?|egg whites?|albumen|albumin|mayonnaise)\b/i,
-  "wheat-gluten": /\b(wheat|barley|rye|semolina|farina|malt|malted|durum|gluten|seitan|bulgur|couscous|spelt)\b/i,
-  soy: /\b(soy|soya|soybeans?|tofu|edamame|tempeh|miso)/i,
-  sesame: /\b(sesame|tahini)\b/i,
-  fish: /\b(fish|salmon|cod|tuna|anchov\w*|tilapia|pollock|haddock)\b/i,
-  shellfish: /\b(shrimps?|crabs?|lobsters?|clams?|oysters?|scallops?|shellfish|mussels?)\b/i,
-  pork: /\b(pork|bacon|ham|prosciutto|pepperoni|pancetta|salami|capicola|chorizo|lard)\b/i,
+  peanuts: /peanut|\b(groundnuts?|arachis)\b/i,
+  "tree-nuts": /\b(almond|walnut|pecan|cashew|pistachio|hazelnut|filbert|macadamia|pine ?nut|pignoli|brazil nut|tree nut|praline|marzipan|nutella|gianduja)/i,
+  dairy: /\b(milk\w*|cheeses?|butter|buttermilk|butterfat|cream|creme|crema|custard|curds?|whey|casein\w*|yogurt|lactose|lactalbumin|half (?:&|and) half|parmesan|mozzarella|cheddar|ricotta|provolone|feta|paneer|ghee)\b/i,
+  eggs: /\b(egg(?!plant)\w*|albumen|albumin|mayonnaise|mayo|meringue|aioli)\b/i,
+  "wheat-gluten": /\b(wheat|barley|rye|semolina|farina|malt|malted|durum|gluten|seitan|bulgur|couscous|spelt|farro|kamut|triticale|panko|bread ?crumbs?|udon|(?:enriched|all[- ]purpose|bread|pastry|bleached|unbleached) flour)\b/i,
+  soy: /\b(soy|soya|soybeans?|tofu|edamame|tempeh|miso|tamari\b|shoyu|tvp\b|textured vegetable protein)/i,
+  sesame: /\b(sesame|tahini|halva|gomasio|benne)/i,
+  fish: /\b(fish|salmon|cod|tuna|anchov\w*|tilapia|pollock|haddock|mahi|trout|halibut|flounder|catfish|swordfish|snapper|sardines?|bonito|surimi|worcestershire(?![^,()]*\())\b/i,
+  shellfish: /\b(shrimps?|prawns?|crabs?|lobsters?|crawfish|crayfish|clams?|oysters?|scallops?|shellfish|mussels?|squid|calamari|octopus)\b/i,
+  pork: /\b(pork|bacon|ham|prosciutto|pepperoni|pancetta|salami|capicola|chorizo|lard|gelatin)\b/i,
   beef: /\b(beef|veal|brisket|steak|bison)\b/i,
   meat: /\b(chicken|beef|pork|turkey|bacon|ham|lamb|veal|pepperoni|prosciutto|pancetta|salami|chorizo|gelatin|lard)\b/i,
 };
 
-// Remove phrases that name an ingredient only to say it is absent or imitated.
-const imitation = /\b(?:vegan|vegetarian|non[- ]?dairy|dairy[- ]free|plant[- ]based|imitation|meatless)(?: [a-z'-]+){1,2}/gi;
+// An imitation excuses only the one food it names. "Vegan mayo, egg yolk" still mentions egg.
+const imitation = /\b(?:vegan|vegetarian|non[- ]?dairy|dairy[- ]free|plant[- ]based|imitation|meatless)(?: (?:just|plain|vanilla|breakfast|cheddar|mozzarella|parmesan|fried|grilled|crispy|sriracha|garlic|spicy))? (?:cream cheese|cheddar cheese|mozzarella cheese|cheeses?|milk|butter|cream|yogurt|parmesan|mozzarella|cheddar|eggs?|mayo|mayonnaise|aioli|chicken|beef|pork|turkey|bacon|ham|pepperoni|chorizo|steak|fish|tuna|shrimp|crab)\b/gi;
 const lookalikes: Readonly<Record<string, RegExp>> = {
-  dairy: /\b(?:peanut|cocoa|almond|cashew|sunflower|apple|shea|nut) butter\b|\b(?:butter)?cheese ?steaks?\b|\b(?:oat|coconut|almond|soy|rice|cashew) ?(?:milk|creamer|cream|yogurt)\b|\bcream of tartar\b|\bbutter flavor\b|"not" cheese|\bcookies (?:&|and) cream(?: (?:brownie|pieces))?\b/gi,
+  dairy: /\b(?:peanut|cocoa|almond|cashew|sunflower|apple|shea|nut) butter\b|\b(?:butter)?cheese ?steaks?\b|\b(?:oat|coconut|almond|soy|rice|cashew) ?(?:milk|creamer|cream|yogurt)\b|\bcream of tartar\b|\bbutter flavor\b|"not" cheese|\bcookies (?:&|and) cream\b/gi,
   eggs: /\bjust egg\b/gi,
-  "wheat-gluten": /\bgluten[- ](?:free|friendly)\b/gi,
-  pork: /\b(?:turkey|beef|chicken|cauliflower|soy) (?:bacon|pepperoni|ham|chorizo)\b/gi,
-  beef: /\b(?:cauliflower|tuna|pork|chicken)(?: (?:mushroom|pepper|cheese)){0,2} steaks?\b/gi,
+  "wheat-gluten": /\bgluten[- ](?:free|friendly)(?: (?:all[- ]purpose|bread|pastry))?(?: flour)?\b/gi,
+  pork: /\b(?:turkey|beef|chicken|cauliflower|soy) (?:bacon|pepperoni|ham|chorizo)\b|\bgelatin mix\b|\bgelatin \(beef\)/gi,
+  beef: /\b(?:cauliflower|tuna|pork|chicken)(?: (?:mushroom|pepper|cheese)){0,2} steaks?\b|\bsteak rolls?\b/gi,
   meat: /\b(?:cauliflower|soy) chorizo\b/gi,
 };
 const imitated = new Set(["dairy", "eggs", "fish", "shellfish", "pork", "beef", "meat"]);
 
 function mentioned(food: FoodItem, key: string) {
-  let text = `${food.name}, ${food.ingredients ?? ""}`;
+  // Dairy-free kitchens still call dishes "Parmesan" or "Yogurt Parfait". When ingredients are listed, they decide.
+  const listed = !!food.ingredients?.trim() && (key === "dairy" || key === "eggs");
+  let text = listed ? food.ingredients! : `${food.name}, ${food.ingredients ?? ""}`;
   if (imitated.has(key)) text = text.replace(imitation, " ");
   const same = lookalikes[key];
   if (same) text = text.replace(same, " ");

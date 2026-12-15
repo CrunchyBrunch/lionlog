@@ -120,6 +120,16 @@ test("lookalike words do not hide foods that really fit", () => {
   ok("Chicken Mushroom Pepper Steak", "Chicken Mushroom Pepper Steak (Chicken breast), Mushrooms", ["beef"]);
   assert.ok(avoidReason(food("Pepper Steak", { ingredients: "Beef, peppers" }), ["beef"]));
   ok("Turkey Bacon", "Turkey Bacon (turkey)", ["pork"]);
+  ok("Chicken Parmesan", "Chicken, White Rice Flour, Non Dairy Cream Cheese (coconut oil)", ["dairy"]);
+  ok("Cheese Fries", "worcestershire sauce (vinegar, molasses), tamarind", ["fish", "soy"]);
+  ok("Steamed Bun", "Vegan Sriracha Aioli (Vegan Mayo (safflower oil))", ["eggs"]);
+  // An imitation excuses only the food it names.
+  for (const [rule, ingredients] of [["eggs", "Vegan Mayo, egg yolk"], ["eggs", "Vegan Mayo egg yolk"], ["dairy", "dairy free butter milk solids"],
+    ["dairy", "Coconut milk, butter"], ["dairy", "Vegan Cheese, half & half"], ["dairy", "milkfat"], ["eggs", "garlic aioli"], ["wheat-gluten", "gluten free oats, panko"],
+    ["wheat-gluten", "enriched flour"], ["fish", "worcestershire sauce, salt"], ["shellfish", "prawns"], ["soy", "tamari"], ["tree-nuts", "almondmilk"],
+    ["pork", "turkey bacon, ham"], ["pork", "gelatin"], ["beef", "chicken steak, beef broth"]] as [Avoid, string][]) {
+    assert.ok(avoidReason(food("Dish", { ingredients }), [rule]), rule + ": " + ingredients);
+  }
   assert.ok(avoidReason(food("Vegan Peanut Butter Cookie", { ingredients: "Vegan Peanut Butter (peanuts)" }), ["peanuts"]));
 });
 

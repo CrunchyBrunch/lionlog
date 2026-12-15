@@ -51,7 +51,7 @@ The food guide was written against 14 of the days. On 47 new dish names from the
 
 ## Known limits
 
-- Only 38 of 68 breakfasts list any fruit or vegetable. The plate says so instead of pretending.
+- Only 40 of 68 breakfasts list any fruit or vegetable. The plate says so instead of pretending.
 - Vegan plates often fall short of 18 g protein because few labeled vegan proteins are listed.
 - No student has tested this. The gate is 8 of 10 first-time students choosing a meal within 15 seconds, unaided.
 - Physical iPhone, screen reader and dietitian reviews are still open.
