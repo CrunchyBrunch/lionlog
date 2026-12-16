@@ -1,7 +1,7 @@
 import type { Menu, MenuItem } from "./dining.ts";
 import { macros, validPortion, type Goals, type Portions } from "./plate.ts";
 import { guide, isNotice, plausible, usualAmounts } from "./food-guide.ts";
-import { avoidReason, type Avoid } from "./food-rules.ts";
+import { avoidReason, hasIngredients, type Avoid } from "./food-rules.ts";
 import { stationLabel } from "./stations.ts";
 
 export interface MealRequest {
@@ -25,6 +25,7 @@ export function allowedFood(item: MenuItem, request: MealRequest) {
   const { menu, stations } = request;
   return stations.has(item.venueId) && availability.mealPeriodId === menu.query.mealPeriodId
     && availability.serviceDate === menu.query.serviceDate
+    && (menu.source.mode === "sample" || hasIngredients(food))
     && !isNotice(food.name) && hiddenReason(item, request) === null;
 }
 

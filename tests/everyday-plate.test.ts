@@ -1,3 +1,4 @@
+import { dishList } from "../domain/dish-list.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -30,6 +31,27 @@ function request(items: readonly MenuItem[], extra: Partial<MealRequest> = {}): 
 const dinner = ["Grilled Lemon & Rosemary Chicken", "Mashed Redskin Potatoes", "Garlic Roasted Broccoli", "Cheeseburger", "French Fries",
   "Garden Salad", "Cavatappi Alfredo 16oz", "Honey-Orange BBQ Chicken", "Beef Gyro Rolled Wrap", "Chewy Chocolate Chip Cookie", "Vodka Sauce", "CYO Burger",
   "*Toppings and Dressings Vary Daily", "Bananas", "Seitan Shawarma", "Jasmine Rice"].map(name => dish(find(name)));
+
+test("dish roles use unique exact names and keep ambiguous counter nicknames local", () => {
+  const names = dishList.flatMap(([, , , , dishes]) => dishes.map(name => name.toLowerCase()));
+  assert.equal(names.length, new Set(names).size);
+  assert.equal(guide(dish(find("The King")), "BOWLS (0)").part, "meal");
+  assert.equal(guide(dish(find("The King")), "GRILL").part, "extra");
+  const newDish = (name: string) => dish(find("Cheeseburger"), { name });
+  assert.equal(guide(newDish("Tuna Salad")).part, "protein");
+  assert.equal(guide(newDish("Hot Dog Bar")).part, "custom");
+  assert.equal(guide(newDish("Bread Stuffing")).part, "starch");
+  assert.deepEqual(everydayPlates(request([newDish("Mystery Chicken Pizza")]), "balanced"), []);
+});
+
+test("an incomplete label never reaches a real plate, even with no restrictions or a diet tag", () => {
+  for (const ingredients of [null, "", "Place-holder", "Ingredients: N/A", "None.", "No ingredients listed", "Not available"]) {
+    const item = dish(find("Grilled Chicken"), { ingredients, dietaryTraits: ["vegan", "halal-friendly"] });
+    assert.equal(eligible(item, request([item])), false);
+    for (const rule of [...dietRules, ...allergenRules]) assert.equal(avoidReason(item.food, [rule]), "No ingredient list");
+    assert.deepEqual(everydayPlates(request([item]), "balanced"), []);
+  }
+});
 
 test("the food guide sorts every reviewed dish the way it was reviewed", () => {
   assert.ok(foods.length > 700);

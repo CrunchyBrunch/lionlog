@@ -3,7 +3,7 @@ import type { Menu, MenuItem } from "../domain/dining.ts";
 import { plateTotals, validPortion, type Goals, type Portions } from "../domain/plate.ts";
 import { allowedFood, eligible, isNotice, rankPlates, sameFood, targetError, type MealRequest } from "../domain/recommendation.ts";
 import { everydayPlates, inOrder, picksFor, scorePlate, suggestAddition, type Mood } from "../domain/everyday-plate.ts";
-import { guide, plainName, plausible, usualAmounts } from "../domain/food-guide.ts";
+import { guide, hasDishRole, plainName, plausible, usualAmounts } from "../domain/food-guide.ts";
 import type { Avoid } from "../domain/food-rules.ts";
 import { stationLabel } from "../domain/stations.ts";
 import { plateKey, readPreference, restoreDraft, restoreFilters, restoreGoals, restoreMode, savePreference, serializeDraft, type Draft } from "./plate-storage.ts";
@@ -83,7 +83,7 @@ export function usePlate(menu: Menu, sample: boolean, stations: ReadonlyMap<stri
     setStatus({ key, message });
   }
   function change(item: MenuItem, amount: number) {
-    if (amount !== 0 && (locks[item.id] || isNotice(item.food.name))) return;
+    if (amount !== 0 && (locks[item.id] || isNotice(item.food.name) || !allowedFood(item, request))) return;
     const next = { ...portions }, kept = { ...locks };
     if (amount === 0) {
       delete next[item.id];
@@ -134,6 +134,7 @@ export function usePlate(menu: Menu, sample: boolean, stations: ReadonlyMap<stri
     if (historical || !rules.answered || locks[item.id] || lines.some(other => other !== item && !eligible(other, request))) return [];
     const wanted = family(item);
     const ranked = menu.items.filter(other => eligible(other, request) && plausible(other) && !portions[other.id]
+      && hasDishRole(other, stationLabel(stations.get(other.venueId)!))
       && family(other) === wanted && other.food.name !== item.food.name && !lines.some(line => line !== item && sameFood(line, other)))
       .map(other => {
         const look = guide(other, stationLabel(stations.get(other.venueId)!));

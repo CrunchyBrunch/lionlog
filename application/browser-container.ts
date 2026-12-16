@@ -5,7 +5,7 @@ import { BrowserStaticPsuSnapshotStore } from "../infrastructure/psu/browser-sta
 import { PsuMenuProvider } from "../infrastructure/psu/psu-menu-provider.ts";
 import { MenuBrowser } from "./menu-browser.ts";
 
-export const liveMenuBrowser = new MenuBrowser(
-  new PsuMenuProvider(new BrowserStaticPsuSnapshotStore()),
-);
+const snapshots = new BrowserStaticPsuSnapshotStore();
+export const liveMenuBrowser = new MenuBrowser(new PsuMenuProvider(snapshots));
+export const publishedMeals = () => snapshots.publishedMeals();
 export const sampleMenuBrowser = new MenuBrowser(new MockMenuProvider());

@@ -397,6 +397,10 @@ export function PlateArt({ picks, plateKey, onPick }: {
       <circle cx="200" cy="200" r="190" fill="#FFFFFF" />
       <circle cx="200" cy="200" r="180" fill="none" stroke="#1E407C" strokeWidth="4.5" /><circle cx="200" cy="200" r="172.5" fill="none" stroke="#96BEE6" strokeWidth="2.5" />
       <circle cx="200" cy="200" r="148" fill="#DFE9F4" /><circle cx="200" cy="202" r="144" fill="#F8FBFE" />
+      {!shown.length && <g aria-hidden="true" transform="rotate(22 200 200)" fill="#1E407C">
+        <path d="M152 111q-6 31-5 55c0 14 7 20 14 24l-5 84q-1 16 10 16t10-16l-5-84c8-4 14-10 14-24q1-24-5-55h-4l-1 49h-6l-1-49h-4l-2 49h-6v-49z"/>
+        <path d="M232 112c-19 12-23 58-23 83q0 9 17 11l-5 68q-1 16 10 16t10-16l-3-158q0-8-6-4z"/>
+      </g>}
       <g key={plateKey}>
         {shown.map(({ item, amount, guide }, i) => {
           const [x, y, size] = seats[shown.length][i];

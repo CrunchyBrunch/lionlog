@@ -9,7 +9,7 @@ import type { MenuItem, Menu } from "../domain/dining.ts";
 
 const query = { hallId: "psu:campus:13", mealPeriodId: "dinner", serviceDate: "2026-12-14", venueIds: [] };
 function item(name: string, venueId: string, label: string, calories: number, proteinG: number | null, carbsG: number, fatG: number): MenuItem {
-  return { id: name, food: { id: name, name, servings: [{ id: name, displayLabel: label,
+  return { id: name, food: { id: name, name, ingredients: name === "Fresh Greens" ? "Greens, peanuts" : "Listed", servings: [{ id: name, displayLabel: label,
     sourceUnit: null, sourceQuantity: null, nutrition: { calories, proteinG, carbsG, fatG } }] }, venueId, availability: query };
 }
 const main = item("Grilled Chicken", "a", "1 EACH", 313, 42.2, 0.3, 14.8);

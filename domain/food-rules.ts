@@ -70,7 +70,7 @@ const lookalikes: Readonly<Record<string, readonly RegExp[]>> = {
 /** PSU sometimes publishes "PLACE HOLDER" instead of ingredients. That documents nothing. */
 export function hasIngredients(food: FoodItem) {
   const text = food.ingredients?.trim() ?? "";
-  return text !== "" && !/^(?:place ?holder\b|(?:n\/?a|tbd|none|unknown|[\W_]+)$)/i.test(text);
+  return text !== "" && !/^(?:place[ -]*holder\b|(?:(?:ingredients?\s*:?\s*)?(?:n\/?a|tbd|none|unknown|not (?:listed|provided|available)|unavailable)|no ingredients?(?: (?:listed|provided|available))?|[\W_]+)[.! ]*$)/i.test(text);
 }
 
 function mentioned(food: FoodItem, key: string) {
@@ -85,7 +85,7 @@ function mentioned(food: FoodItem, key: string) {
 export function avoidReason(food: FoodItem, avoid: readonly Avoid[]): string | null {
   if (!avoid.length) return null;
   const traits = food.dietaryTraits ?? [];
-  const listed = hasIngredients(food);
+  if (!hasIngredients(food)) return "No ingredient list";
   for (const rule of avoid) {
     if (rule === "vegetarian" || rule === "vegan") {
       const labeled = traits.includes("vegan") || (rule === "vegetarian" && traits.includes("meatless"));
@@ -103,8 +103,6 @@ export function avoidReason(food: FoodItem, avoid: readonly Avoid[]): string | n
       return `Contains ${nouns[rule]}`;
     } else if (mentioned(food, rule)) {
       return `Ingredients mention ${nouns[rule]}`;
-    } else if (!listed) {
-      return "No ingredient list";
     }
   }
   return null;

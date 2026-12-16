@@ -248,9 +248,9 @@ export function PlateSheets({ plate, panel, itemId, stations, stale, open, dismi
     <div className="item-top"><FoodArt item={item} look={g.look} />
       <div><p>{stationText(item)}</p>
         <div className="stepper" role="group" aria-label={"Amount of " + plainName(item.food.name)}>
-          <button aria-label="Less" disabled={locked || !validPortion(item, amount - step)} onClick={() => plate.change(item, amount - step)}>−</button>
+          <button aria-label="Less" disabled={locked || plate.mismatch.includes(item) || !validPortion(item, amount - step)} onClick={() => plate.change(item, amount - step)}>−</button>
           <strong aria-live="polite">{plainAmount(item, amount, g.look)}</strong>
-          <button aria-label="More" disabled={locked || !validPortion(item, amount + step)} onClick={() => plate.change(item, amount + step)}>+</button>
+          <button aria-label="More" disabled={locked || plate.mismatch.includes(item) || !validPortion(item, amount + step)} onClick={() => plate.change(item, amount + step)}>+</button>
         </div></div>
     </div>
     {(!locked || plate.mismatch.includes(item)) && <div className="item-actions">
@@ -297,7 +297,8 @@ export function FoodRow({ item, station, plate, numbers }: { item: MenuItem; sta
   const amount = plate.portions[item.id] ?? 0;
   const { look, part } = guide(item, station);
   const note = isNotice(food.name);
-  const reason = note ? null : hiddenReason(item, plate.request);
+  const reason = note ? null : hiddenReason(item, plate.request)
+    ?? (plate.menu.source.mode !== "sample" && !hasIngredients(food) ? "No ingredient list" : null);
   const canAdd = plate.rules.answered && !reason && part !== "custom" && !plate.locks[item.id] && validPortion(item, amount + 1);
   const add = () => { plate.change(item, amount + 1); setOpen(false); };
   const traits = food.dietaryTraits ?? [];
@@ -318,7 +319,7 @@ export function FoodRow({ item, station, plate, numbers }: { item: MenuItem; sta
         {canAdd && <button className={amount ? "add chosen" : "add"} aria-label={(amount ? "Add more " : "Add ") + food.name + (amount ? ", " + amount + " on your plate" : "")}
           onClick={add}><span>{amount ? amount : "+"}</span></button>}</>}
       {open && <Sheet title={plainName(food.name)} dismiss={() => setOpen(false)}>
-        <div className="item-top">{!note && part !== "custom" && <FoodArt item={item} look={look} />}<div><p>{plainStation(station)}</p>{reason && <p className="caution">Hidden by your food rules: {reason.toLowerCase()}.</p>}</div></div>
+        <div className="item-top">{!note && part !== "custom" && <FoodArt item={item} look={look} />}<div><p>{plainStation(station)}</p>{reason && <p className="caution">{reason}.</p>}</div></div>
         {canAdd && <button className="primary" onClick={add}>Add to my plate</button>}
         {note || part === "custom" ? <p className="ticket-note">Ask at the counter for today’s choices and their ingredients.</p> : <FoodFacts item={item} plate={plate} />}
       </Sheet>}
