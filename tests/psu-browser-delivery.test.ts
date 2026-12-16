@@ -324,6 +324,76 @@ test("tampered browser storage is ignored during offline reload", async () => {
   assert.equal(await store.readMenuSelection(query), null);
 });
 
+test("a rollback sticks online and offline without scanning newer saved releases", async () => {
+  const a = await fixtureSnapshot();
+  const b = await fixtureSnapshot(new Date("2026-08-31T16:00:20Z"));
+  let scans = 0;
+  const applicationStore = new class extends MemoryBrowserMenuApplicationStore {
+    override async listSnapshots() { scans++; return super.listSnapshots(); }
+  }();
+  const options = { applicationStore, baseUrl: () => "https://example.test/", now: () => new Date("2026-08-31T16:02:00Z") };
+  for (const snapshot of [a, b, a]) {
+    const store = new BrowserStaticPsuSnapshotStore({ ...options, fetchImpl: publishedFetch(fixtureCatalog(snapshot), snapshot) });
+    assert.equal((await store.readMenuSelection(query))?.snapshot.snapshotId, snapshot.snapshotId);
+  }
+  const offline = new BrowserStaticPsuSnapshotStore({ ...options, fetchImpl: rejectingFetch });
+  assert.equal((await offline.readMenuSelection(query))?.snapshot.snapshotId, a.snapshotId);
+  assert.equal(scans, 0);
+  applicationStore.snapshots.delete(a.snapshotId);
+  assert.equal((await offline.readMenuSelection(query))?.snapshot.snapshotId, b.snapshotId);
+  assert.equal(scans, 1);
+  const expired = new BrowserStaticPsuSnapshotStore({
+    ...options, fetchImpl: rejectingFetch, now: () => new Date(Date.parse(a.retainUntil) + 1),
+  });
+  assert.equal(await expired.readMenuSelection(query), null, "a withdrawn release must not outlive a catalog rollback");
+});
+
+test("stalled headers and bodies release concurrent readers to saved data, then recover", { timeout: 5000 }, async () => {
+  const snapshot = await fixtureSnapshot();
+  const catalog = fixtureCatalog(snapshot);
+  const online = publishedFetch(catalog, snapshot);
+  for (const stage of ["catalog", "snapshot"]) for (const phase of ["headers", "body"]) {
+    const applicationStore = new MemoryBrowserMenuApplicationStore();
+    await applicationStore.writeCatalog(catalog);
+    await applicationStore.writeSnapshot(snapshot);
+    let stall = true, catalogs = 0, aborted = 0;
+    const store = new BrowserStaticPsuSnapshotStore({
+      applicationStore, baseUrl: () => "https://example.test/", now: () => fetchedAt, timeoutMs: 40,
+      fetchImpl: async (input, init) => {
+        const index = String(input).endsWith("/catalog.json");
+        if (index) catalogs++;
+        if (!stall || index !== (stage === "catalog")) return online(input);
+        init?.signal?.addEventListener("abort", () => { aborted++; });
+        if (phase === "headers") return new Promise<Response>(() => {});
+        const response = await online(input);
+        response.text = () => new Promise<string>(() => {});
+        return response;
+      },
+    });
+    const results = await Promise.all([store.readMenuSelection(query), store.readMenuSelection(query)]);
+    assert.deepEqual(results.map(r => r?.state), ["cached", "cached"]);
+    assert.equal(catalogs, 1);
+    assert.equal(aborted, stage === "catalog" ? 1 : 2);
+    stall = false;
+    assert.equal((await store.readMenuSelection(query))?.state, "live");
+  }
+});
+
+test("expired catalog entries cost no snapshot requests", async () => {
+  const snapshot = await fixtureSnapshot();
+  let requests = 0;
+  const store = new BrowserStaticPsuSnapshotStore({
+    applicationStore: new MemoryBrowserMenuApplicationStore(), baseUrl: () => "https://example.test/",
+    now: () => new Date(Date.parse(snapshot.retainUntil) + 1),
+    fetchImpl: async (input) => {
+      requests++;
+      return publishedFetch(fixtureCatalog(snapshot), snapshot)(input);
+    },
+  });
+  assert.equal(await store.readMenuSelection(query), null);
+  assert.equal(requests, 1);
+});
+
 async function fixtureSnapshot(observedAt = fetchedAt) {
   const store = new MemoryPsuSnapshotStore();
   const nowMs = observedAt.getTime();

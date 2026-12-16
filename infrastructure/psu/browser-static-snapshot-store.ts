@@ -20,10 +20,14 @@ import {
 const MAX_CATALOG_BYTES = 512 * 1024;
 const MAX_SNAPSHOT_BYTES = 4 * 1024 * 1024;
 
+type CatalogResult = { catalog: PsuPublicationCatalog | null; remote: boolean };
+class DownloadTimeout extends Error {}
+
 export interface BrowserStaticPsuSnapshotStoreOptions {
   readonly baseUrl?: () => string;
   readonly fetchImpl?: typeof fetch;
   readonly applicationStore?: BrowserMenuApplicationStore;
+  readonly timeoutMs?: number;
   readonly now?: () => Date;
 }
 
@@ -32,13 +36,22 @@ export class BrowserStaticPsuSnapshotStore implements PsuMenuDeliveryStore {
   private readonly fetchImpl: typeof fetch;
   private readonly applicationStore: BrowserMenuApplicationStore;
   private readonly now: () => Date;
-  private catalogPromise: Promise<PsuPublicationCatalog | null> | null = null;
+  private readonly timeoutMs: number;
+  private latestCatalog: PsuPublicationCatalog | null = null;
+  private catalogPromise: Promise<CatalogResult> | null = null;
 
   constructor(options: BrowserStaticPsuSnapshotStoreOptions = {}) {
+    this.timeoutMs = options.timeoutMs ?? 3000;
     this.baseUrl = options.baseUrl ?? (() => globalThis.document?.baseURI ?? globalThis.location?.href);
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
     this.applicationStore = options.applicationStore ?? new IndexedDbBrowserMenuApplicationStore();
     this.now = options.now ?? (() => new Date());
+  }
+
+  // Menu links only. A listing never authorizes displaying food or claiming a hall is open.
+  publishedMeals() {
+    return (this.latestCatalog?.snapshots ?? []).filter(entry => entry.publishedObservationCount > 0)
+      .map(({ hallId, mealPeriodId, serviceDate, freshUntil }) => ({ hallId, mealPeriodId, serviceDate, freshUntil }));
   }
 
   async readMenu(query: MenuQuery): Promise<BrowserPsuMenuSnapshot | null> {
@@ -46,30 +59,30 @@ export class BrowserStaticPsuSnapshotStore implements PsuMenuDeliveryStore {
   }
 
   async readMenuSelection(query: MenuQuery): Promise<DeliveredPsuSnapshot | null> {
-    let catalog = await this.loadCatalog();
+    let { catalog, remote } = await this.loadCatalog();
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const entry = catalog?.snapshots.find((candidate) => sameQuery(candidate, query));
-      if (catalog && entry) {
-        try {
-          const catalogUrl = resolveSameOriginMenuUrl(PSU_MENU_DATA_PATH, this.baseUrl());
-          const snapshotUrl = resolveSameOriginMenuUrl(entry.snapshotUrl, catalogUrl);
-          const snapshot = await this.fetchSnapshot(snapshotUrl, entry, catalog.parserVersion);
-          if (this.isRetained(snapshot)) {
-            try {
-              await this.applicationStore.writeSnapshot(snapshot);
-            } catch {
-              // Valid remote data remains usable when persistent browser storage is unavailable.
-            }
-            return { state: this.isFresh(snapshot) ? "live" : "stale", snapshot };
+      if (!remote || !catalog || !entry || this.now().getTime() > Date.parse(entry.retainUntil)) break;
+      try {
+        const catalogUrl = resolveSameOriginMenuUrl(PSU_MENU_DATA_PATH, this.baseUrl());
+        const snapshotUrl = resolveSameOriginMenuUrl(entry.snapshotUrl, catalogUrl);
+        const snapshot = await this.fetchSnapshot(snapshotUrl, entry, catalog.parserVersion);
+        if (this.isRetained(snapshot)) {
+          try {
+            await this.applicationStore.writeSnapshot(snapshot);
+          } catch {
+            // Valid remote data remains usable when persistent browser storage is unavailable.
           }
-        } catch {
-          // A failed or invalid publication must not replace a previously validated snapshot.
+          return { state: this.isFresh(snapshot) ? "live" : "stale", snapshot };
         }
+      } catch (error) {
+        // Never repeat a stalled download. One refetch handles a publication changing mid-read.
+        if (error instanceof DownloadTimeout) break;
       }
-      if (attempt === 0) catalog = await this.loadCatalog();
+      if (attempt === 0) ({ catalog, remote } = await this.loadCatalog());
     }
     const finalEntry = catalog?.snapshots.find((candidate) => sameQuery(candidate, query));
-    return this.readLastKnownGood(query, finalEntry?.snapshotId);
+    return this.readLastKnownGood(query, finalEntry, catalog?.parserVersion);
   }
 
   async listMenus(): Promise<readonly BrowserPsuMenuSnapshot[]> {
@@ -86,57 +99,69 @@ export class BrowserStaticPsuSnapshotStore implements PsuMenuDeliveryStore {
     return snapshots;
   }
 
-  private async loadCatalog(): Promise<PsuPublicationCatalog | null> {
+  private async loadCatalog(): Promise<CatalogResult> {
     if (this.catalogPromise) return this.catalogPromise;
     const pending = (async () => {
       try {
         const url = resolveSameOriginMenuUrl(PSU_MENU_DATA_PATH, this.baseUrl());
-        const remote = validatePsuPublicationCatalog(await fetchJson(this.fetchImpl, url, MAX_CATALOG_BYTES));
+        const remote = validatePsuPublicationCatalog(await fetchJson(this.fetchImpl, url, MAX_CATALOG_BYTES, this.timeoutMs));
         try {
           await this.applicationStore.writeCatalog(remote);
         } catch {
           // A persistence failure must not invalidate an otherwise valid remote catalog.
         }
-        return remote;
+        return { catalog: remote, remote: true };
       } catch {
         try {
           const saved = await this.applicationStore.readCatalog();
-          return saved === null ? null : validatePsuPublicationCatalog(saved);
-        } catch { return null; }
+          return { catalog: saved === null ? null : validatePsuPublicationCatalog(saved), remote: false };
+        } catch { return { catalog: null, remote: false }; }
       }
     })();
     this.catalogPromise = pending;
     try {
-      return await pending;
+      const result = await pending;
+      this.latestCatalog = result.catalog;
+      return result;
     } finally {
       if (this.catalogPromise === pending) this.catalogPromise = null;
     }
   }
 
   private async fetchSnapshot(url: URL, entry: PsuPublicationEntry, parserVersion: PsuPublicationCatalog["parserVersion"]): Promise<BrowserPsuMenuSnapshot> {
-    const snapshot = await validatePsuSnapshotForBrowser(await fetchJson(this.fetchImpl, url, MAX_SNAPSHOT_BYTES));
+    const snapshot = await validatePsuSnapshotForBrowser(await fetchJson(this.fetchImpl, url, MAX_SNAPSHOT_BYTES, this.timeoutMs));
     assertSnapshotMatchesCatalog(snapshot, entry, parserVersion);
     return snapshot;
   }
 
-  private async readLastKnownGood(query: MenuQuery, preferredSnapshotId?: string): Promise<DeliveredPsuSnapshot | null> {
-    const candidates: BrowserPsuMenuSnapshot[] = [];
-    if (preferredSnapshotId) {
-      const preferred = await this.applicationStore.readSnapshot(preferredSnapshotId);
-      if (preferred !== null) {
-        try { candidates.push(await validatePsuSnapshotForBrowser(preferred)); } catch { /* ignore tampering */ }
-      }
+  private async readLastKnownGood(query: MenuQuery, entry?: PsuPublicationEntry,
+    parser?: PsuPublicationCatalog["parserVersion"]): Promise<DeliveredPsuSnapshot | null> {
+    // Once the selected revision expires, a later timestamp must not resurrect a withdrawn release.
+    if (entry && this.now().getTime() > Date.parse(entry.retainUntil)) return null;
+    // A deliberate rollback can have an earlier retrieval time than the release it replaced.
+    if (entry && parser) {
+      try {
+        const value = await this.applicationStore.readSnapshot(entry.snapshotId);
+        if (value !== null) {
+          const preferred = await validatePsuSnapshotForBrowser(value);
+          assertSnapshotMatchesCatalog(preferred, entry, parser);
+          if (this.isRetained(preferred)) return this.saved(preferred);
+        }
+      } catch { /* Try a different retained snapshot for this query. */ }
     }
+    let best: BrowserPsuMenuSnapshot | undefined;
     for (const value of await this.applicationStore.listSnapshots()) {
       try {
-        const snapshot = await validatePsuSnapshotForBrowser(value);
-        if (!candidates.some((candidate) => candidate.snapshotId === snapshot.snapshotId)) candidates.push(snapshot);
-      } catch { /* ignore tampering */ }
+        const candidate = await validatePsuSnapshotForBrowser(value);
+        if (candidate.snapshotId !== entry?.snapshotId && sameQuery(candidate.query, query) && this.isRetained(candidate)
+          && (!best || candidate.retrievedAt > best.retrievedAt)) best = candidate;
+      } catch { /* Ignore corrupted storage. */ }
     }
-    const snapshot = candidates
-      .filter((candidate) => sameQuery(candidate.query, query) && this.isRetained(candidate))
-      .sort((left, right) => right.retrievedAt.localeCompare(left.retrievedAt))[0];
-    if (!snapshot) return null;
+    if (entry && this.now().getTime() > Date.parse(entry.retainUntil)) return null;
+    return best && this.isRetained(best) ? this.saved(best) : null;
+  }
+
+  private saved(snapshot: BrowserPsuMenuSnapshot): DeliveredPsuSnapshot {
     return { state: this.isFresh(snapshot) ? "cached" : "stale", snapshot };
   }
 
@@ -148,9 +173,26 @@ export class BrowserStaticPsuSnapshotStore implements PsuMenuDeliveryStore {
   }
 }
 
-async function fetchJson(fetchImpl: typeof fetch, url: URL, maximumBytes: number): Promise<unknown> {
+async function fetchJson(fetchImpl: typeof fetch, url: URL, maximumBytes: number, timeoutMs: number): Promise<unknown> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // Also settle readers if the transport ignores abort after returning headers.
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new DownloadTimeout("Menu download timed out."));
+      controller.abort();
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([downloadJson(fetchImpl, url, maximumBytes, controller.signal), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function downloadJson(fetchImpl: typeof fetch, url: URL, maximumBytes: number, signal: AbortSignal): Promise<unknown> {
   const response = await fetchImpl(url, {
-    cache: "no-store",
+    signal, cache: "no-store",
     credentials: "same-origin",
     headers: { accept: "application/json" },
     redirect: "error",

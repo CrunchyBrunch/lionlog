@@ -8,8 +8,9 @@ export function AllergyNote() {
   return (
     <p className="allergy-note">
       <strong>This can’t tell you a food is safe.</strong> We hide dishes when we find your allergen in Penn State’s label or ingredients, or when no ingredients are listed.
-      We can miss something, labels can be wrong and utensils get shared. If a trace could hurt you, tell the staff, and eat at{" "}
-      <a href={PURE_URL} target="_blank" rel="noreferrer">Pure, on Findlay’s second floor at East</a>. Penn State says it is certified free of the top nine allergens and gluten.
+      Labels can be wrong and utensils get shared. For severe allergies,{" "}
+      <a href="https://liveon.psu.edu/university-park/allergies-special-diets" target="_blank" rel="noreferrer">talk to a dining manager</a> and ask about{" "}
+      <a href={PURE_URL} target="_blank" rel="noreferrer">Pure, on Findlay’s second floor at East</a>. Penn State says this certified station serves dishes made without the top nine allergens or gluten.
     </p>
   );
 }

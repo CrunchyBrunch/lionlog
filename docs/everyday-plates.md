@@ -2,6 +2,8 @@
 
 The first screen answers one question: what should I eat here, right now? It must work for someone who knows nothing about nutrition.
 
+See the [December 16 field check](menu-recovery.md) for the updated dish list, missing ingredient policy, menu recovery and measurements. The evidence below describes the original release.
+
 ## What the student sees
 
 1. Pick a hall. The meal follows campus time.
@@ -48,7 +50,7 @@ Offline evaluation on 224 published LionLog menus from 17 service days between A
 
 Every suggested food in that run was checked again against its rules. Before v0.6.0 a student without targets got no plate at all.
 
-The food guide was written against 14 of the days. On 47 new dish names from the other three it made two harmful mistakes, both corrected, and left unfamiliar names out. All 743 names and their sorting are frozen in [`tests/fixtures/food-guide.json`](../tests/fixtures/food-guide.json). Claude reviewed that list. A person who knows the dining halls has not.
+The original food guide was written against 14 of the days. On 47 new dish names from the other three it made two harmful mistakes, both corrected, and left unfamiliar names out. All 743 names and their sorting are frozen in [`tests/fixtures/food-guide.json`](../tests/fixtures/food-guide.json). Claude reviewed that list. A person who knows the dining halls has not.
 
 ## Known limits
 

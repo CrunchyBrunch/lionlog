@@ -4,6 +4,8 @@ LionLog v0.6.0 opens to a plate. A student picks a dining hall, answers one ques
 
 **Another plate** offers a different meal. Tap a food to swap it, change the amount or keep it. **Get this plate** turns it into a checklist by counter. Allergy and diet filters use both Penn State’s labels and the ingredient text, and hide undocumented foods. They cannot establish that a food is safe. Answers, stations and plates stay on this device. There are no accounts or consumption logs. See [how plates are chosen](docs/everyday-plates.md) and [exact targets](docs/suggested-plates.md).
 
+See the [December 16 field check](docs/menu-recovery.md) for the provisional food list, offline menu recovery, hall hours and field test plan.
+
 The PWA does not scrape Penn State. Manual ingestion retrieves and parses source HTML outside React, validates a versioned JSON snapshot, and stores it under the ignored `work/` cache. A separate manual export validates that output again and writes a static catalog and independently loadable snapshots. Browser-delivered JavaScript and JSON are public and contain no client secret.
 
 Menu and nutrition information is sourced from Penn State Campus Dining's [public Daily Menu](https://www.absecom.psu.edu/menus/user-pages/daily-menu.cfm). LionLog is independent and is not affiliated with or endorsed by Penn State. It does not use an official Penn State API and does not claim a partnership or supported private integration.

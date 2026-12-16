@@ -94,9 +94,41 @@ select, input[type="date"] {
 
 /* The plate hangs over the edge of the table, toward the person about to eat. */
 .stage { display: grid; place-items: center; padding-top: 4px; }
-.plate-art { display: block; width: min(80vw, 43dvh, 400px); min-width: 210px; height: auto; margin-bottom: -44px; overflow: visible; }
-.stage.is-asking .plate-art { width: min(44vw, 24dvh, 220px); min-width: 130px; margin-bottom: -30px; }
+.plate-art { display: block; width: min(76vw, 28dvh, 360px); min-width: 170px; height: auto; margin-bottom: -44px; overflow: visible; }
+.stage.is-asking .plate-art { width: min(36vw, 16dvh, 164px); min-width: 92px; margin-bottom: -30px; }
 .seat { cursor: pointer; }
+
+
+.meal-nav, .meal-nav nav { display: flex; align-items: center; flex-wrap: wrap; gap: 0 clamp(12px, 4vw, 22px); }
+.meal-nav { color: var(--pugh); font-weight: 600; font-size: .9375rem; }
+.meal-nav button, .meal-nav a { min-height: 44px; display: inline-flex; align-items: center; gap: 4px; }
+.meal-nav a { margin-left: auto; }
+.meal-nav button { position: relative; }
+.meal-nav button[aria-current], .meal-nav button:hover, .meal-nav a:hover { color: white; }
+.meal-nav button[aria-current]::after {
+  position: absolute; content: ""; height: 3px; bottom: 4px; left: 0; right: 0; background: var(--pugh); border-radius: 2px;
+}
+@media (max-width: 24rem) {
+  .meal-nav, .meal-nav nav { gap: 0 11px; font-size: .875rem; }
+}
+.menu-status {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px;
+  margin: 0 0 16px; padding: 0 12px; background: var(--tint); border-radius: 10px; font-size: .9375rem;
+}
+.menu-status div { padding-block: 8px; }
+.menu-status span { display: block; }
+.menu-status button, .alternatives a { color: var(--beaver); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; }
+.menu-section:has(.recovery, .alternatives) { margin-top: 0; }
+.recovery p { color: var(--muted); margin: 10px 0 18px; max-width: 36ch; }
+.recovery-actions { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.recovery-actions .solid { width: auto; min-width: 9rem; }
+.alternatives h3 { margin: 24px 0 8px; color: var(--muted); font-size: 1rem; }
+.alternatives button {
+  display: flex; width: 100%; justify-content: space-between; align-items: center;
+  min-height: 52px; border-top: 1px solid var(--line); font-weight: 650; text-align: left;
+}
+.alternatives button span { font-size: 1.4rem; color: var(--beaver); }
+.alternatives a { display: inline-flex; align-items: center; margin-top: 16px; }
 
 /* ---------- The board ---------- */
 .board { padding: 60px var(--edge) calc(112px + env(safe-area-inset-bottom)); }
@@ -266,7 +298,7 @@ body:has(dialog[open]) { overflow: hidden; }
 }
 
 @media (max-height: 42rem) and (max-width: 55.9rem) {
-  .plate-art { width: min(80vw, 35dvh); }
+  .plate-art { width: min(68vw, 25dvh); min-width: 120px; }
   /* Keep both halves of the question in sight. */
   .stage.is-asking .plate-art { width: 84px; min-width: 0; margin-bottom: -18px; }
   .tabletop:has(.is-asking) + .board { padding-top: 28px; }
@@ -279,6 +311,38 @@ body:has(dialog[open]) { overflow: hidden; }
   .moods span { font-size: .875rem; }
   .food-art { width: 96px; height: 96px; }
 }
+
+@media (max-width: 55.9rem) {
+  .ticket-line { min-height: 48px; padding-block: 7px; }
+  .choices label span { padding-inline: 12px; }
+  .meal-nav:has(nav) nav { flex: 1; justify-content: space-between; }
+  .meal-nav { gap: 0 18px; }
+  .meal-nav nav { gap: 0 10px; }
+}
+@media (max-width: 22rem) {
+  .meal-nav, .meal-nav nav { gap: 0 8px; font-size: .8125rem; }
+  .choices label span { padding-inline: 10px; font-size: .9375rem; }
+}
+@media (max-width: 55.9rem) and (max-height: 46rem) {
+  .onboarding .stage { display: none; }
+  .onboarding { padding-bottom: 6px; }
+  .tabletop.onboarding + .board { padding-top: 18px; }
+  .question .choices { margin-bottom: 14px; }
+  .question .choices legend { margin-bottom: 4px; }
+  .question .choices > div { gap: 6px; }
+  .question .choices label span { min-height: 40px; }
+}
+
+@media (max-height: 39rem) and (max-width: 55.9rem) {
+  .onboarding .meal-nav { display: none; }
+  .onboarding .topbar { min-height: 44px; }
+  .onboarding .builder-card { margin-top: 0; }
+  .onboarding .context-summary { min-height: 44px; }
+  .tabletop.onboarding + .board { padding-top: 12px; }
+  .question .choices label span { min-height: 36px; }
+  .question .primary { position: static; box-shadow: none; }
+}
+.question .rules:has(.allergy-note) .primary { position: static; box-shadow: none; }
 
 /* On a laptop the table sits beside the board. */
 @media (min-width: 56rem) {

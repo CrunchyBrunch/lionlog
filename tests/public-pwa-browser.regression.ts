@@ -309,6 +309,12 @@ test("React-controlled historical date and target-wide offline reload use only v
           const newerChoice = await waitForState(() => true);
           assert.equal(newerChoice.selectedDate, "2026-09-17");
           assert.equal((newerChoice as { itemNames?: unknown[] }).itemNames?.length, 0);
+          await waitForState(state => (state as { text?: string }).text?.includes("Try again") === true);
+          const beforeRetry = requestPaths.filter(url => url.endsWith("/catalog.json")).length;
+          await click(".recovery .solid");
+          await evaluatePage("new Promise(resolve => setTimeout(resolve, 350))");
+          assert.equal(requestPaths.filter(url => url.endsWith("/catalog.json")).length, beforeRetry + 1);
+          assert.equal(await evaluatePage('document.querySelector("input[type=date]").value'), "2026-09-17");
           await chooseDate("2026-08-31");
           assert.equal((await waitForState((state) => state.selectedDate === "2026-08-31")).selectedDate, "2026-08-31");
           await waitForState((state) => (state as { itemNames?: unknown[] }).itemNames?.length === itemNames.length);
@@ -362,8 +368,24 @@ test("React-controlled historical date and target-wide offline reload use only v
             && (state as { sourceState?: string }).sourceState === "Source state: live"
             && (state as { itemNames?: unknown[] }).itemNames?.length === 0);
           assert.equal(await evaluatePage(`document.querySelector(".empty-state")?.textContent`), "PSU lists no breakfast items.");
-          await chooseMeal("lunch");
+          assert.equal(await text(".meal-nav nav button:last-child"), "Lunch");
+          await click(".meal-nav nav button:last-child");
           await waitForState((state) => (state as { itemNames?: unknown[] }).itemNames?.length === itemNames.length);
+          // Replace A with a newer B, then restore A. Observe the rendered ID and calories.
+          await evaluatePage('localStorage.setItem("lionlog.v4.numbers","on"); window.dispatchEvent(new Event("storage"))');
+          const newer = await historicalSnapshot(true);
+          for (const [version, calories] of [[newer, 405], [snapshot, 305]] as const) {
+            await chooseMeal("breakfast");
+            await waitForState(state => (state as { text?: string }).text?.includes("PSU lists no breakfast items.") === true);
+            const next = validatePsuPublicationCatalog({ ...catalog, snapshots: [
+              catalogEntryForSnapshot(version, snapshotUrl), ...catalog.snapshots.slice(1),
+            ] });
+            await writeFile(snapshotPath, JSON.stringify(version));
+            await writeFile(path.join(dataRoot, "catalog.json"), JSON.stringify(next));
+            await chooseMeal("lunch");
+            await waitForState(state => (state as { text?: string }).text?.includes(calories + " cal") === true);
+            assert.equal(await evaluatePage('document.querySelector(".menu-section").dataset.snapshotId'), version.snapshotId);
+          }
           await advance("2026-09-18T05:01:00.000Z");
           await evaluatePage("new Promise((resolve) => setTimeout(resolve, 350))");
           assert.equal((await waitForState(() => true)).selectedDate, "2026-08-31");
@@ -377,9 +399,11 @@ test("React-controlled historical date and target-wide offline reload use only v
             assert.equal(await evaluatePage(`document.querySelectorAll(".venue-option input:enabled").length`),
               snapshot.stations.length, `${kind} retains usable stale station choices`);
             const hold = holdNext(kind);
-            await advance("2026-09-18T12:01:00.000Z");
+            // Start a real in-flight snapshot just before retention ends. Expired entries are never downloaded.
+            if (kind === "snapshot") await advance("2026-09-18T11:59:59.000Z", true);
+            else await advance("2026-09-18T12:01:00.000Z");
             await Promise.race([hold.reached, new Promise<void>((_, reject) => setTimeout(() => reject(new Error(`${kind} request did not start`)), 5_000))]);
-            await evaluatePage("new Promise((resolve) => setTimeout(resolve, 250))");
+            await evaluatePage("new Promise((resolve) => setTimeout(resolve, 1200))");
             const expired = await waitForState(() => true) as { sourceState?: string; itemNames?: unknown[] };
             assert.equal(expired.sourceState, "Source state: unavailable", `${kind} held past retention`);
             assert.equal(expired.itemNames?.length, 0, `${kind} held past retention`);
@@ -450,6 +474,10 @@ test("React-controlled historical date and target-wide offline reload use only v
       assert.equal(result.online.selectedDate, "2026-08-31");
       assert.equal(result.offline.selectedDate, "2026-08-31");
       assert.deepEqual(result.offline.itemNames, itemNames);
+      for (const rendered of [result.online, result.offline]) {
+        assert.match(rendered.text, /305 cal/);
+        assert.doesNotMatch(rendered.text, /405 cal/);
+      }
       assert.equal(result.offline.samplePressed, false);
       assert.equal(result.offline.livePressed, true);
       assert.equal(result.online.shellRevision, shellRevision);
@@ -465,7 +493,7 @@ test("React-controlled historical date and target-wide offline reload use only v
   }
 });
 
-async function historicalSnapshot() {
+async function historicalSnapshot(replacement = false) {
   const menu = parsePsuMenuHtml(await readFile(path.join(fixtureRoot, "menu-east-lunch.sanitized.html"), "utf8"), {
     sourceCampusId: "11",
     sourceDate: "8/31/26",
@@ -473,9 +501,10 @@ async function historicalSnapshot() {
   });
   const nutrition = new Map();
   for (const handle of ["900000001", "900000002", "900000003"]) {
-    nutrition.set(handle, parsePsuNutritionHtml(await readFile(path.join(fixtureRoot, `nutrition-${handle}.sanitized.html`), "utf8")));
+    const html = await readFile(path.join(fixtureRoot, `nutrition-${handle}.sanitized.html`), "utf8");
+    nutrition.set(handle, parsePsuNutritionHtml(replacement ? html.replace("> 305<", "> 405<") : html));
   }
-  const retrievedAt = new Date("2026-09-16T12:00:00.000Z");
+  const retrievedAt = new Date(replacement ? "2026-09-16T12:10:00.000Z" : "2026-09-16T12:00:00.000Z");
   return buildPsuSnapshot({ serviceDate: "2026-08-31", hallId: "psu:campus:11", mealPeriodId: "lunch", venueIds: [] }, menu, nutrition, {
     retrievedAt,
     cachedAt: retrievedAt,

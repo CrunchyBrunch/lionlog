@@ -1,3 +1,4 @@
+import { dishList } from "../domain/dish-list.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -5,7 +6,7 @@ import { everydayPlates, inOrder, moods, picksFor, plateParts, suggestAddition }
 import { believable, guide, plainAmount, plainName, plainStation } from "../domain/food-guide.ts";
 import { allergenRules, avoidReason, dietRules, type Avoid } from "../domain/food-rules.ts";
 import { plateTotals } from "../domain/plate.ts";
-import { eligible, type MealRequest } from "../domain/recommendation.ts";
+import { eligible, rankPlates, type MealRequest } from "../domain/recommendation.ts";
 import { resolveStations } from "../domain/stations.ts";
 import { restoreFilters, restoreMode } from "../application/plate-storage.ts";
 import type { Menu, MenuItem } from "../domain/dining.ts";
@@ -31,11 +32,49 @@ const dinner = ["Grilled Lemon & Rosemary Chicken", "Mashed Redskin Potatoes", "
   "Garden Salad", "Cavatappi Alfredo 16oz", "Honey-Orange BBQ Chicken", "Beef Gyro Rolled Wrap", "Chewy Chocolate Chip Cookie", "Vodka Sauce", "CYO Burger",
   "*Toppings and Dressings Vary Daily", "Bananas", "Seitan Shawarma", "Jasmine Rice"].map(name => dish(find(name)));
 
+test("dish roles use unique exact names and keep ambiguous counter nicknames local", () => {
+  const names = dishList.flatMap(([, , , , dishes]) => dishes.map(name => name.toLowerCase()));
+  assert.equal(names.length, new Set(names).size);
+  assert.equal(guide(dish(find("The King")), "BOWLS (0)").part, "meal");
+  assert.equal(guide(dish(find("The King")), "GRILL").part, "extra");
+  const newDish = (name: string) => dish(find("Cheeseburger"), { name });
+  for (const name of ["CYO Pasta", "Made to Order Toast", "Weigh and Pay Bowl"]) {
+    const item = newDish(name);
+    assert.equal(guide(item).part, "custom");
+    assert.equal(eligible(item, request([item])), false);
+  }
+  assert.equal(guide(newDish("Tuna Salad")).part, "protein");
+  assert.equal(guide(newDish("Hot Dog Bar")).part, "custom");
+  assert.equal(guide(newDish("Bread Stuffing")).part, "starch");
+  assert.deepEqual(everydayPlates(request([newDish("Mystery Chicken Pizza")]), "balanced"), []);
+});
+
+test("an incomplete label never reaches a real plate, even with no restrictions or a diet tag", () => {
+  for (const ingredients of [null, "", "Place-holder", "Ingredients: N/A", "None.", "No ingredients listed", "Not available"]) {
+    const item = dish(find("Grilled Chicken"), { ingredients, dietaryTraits: ["vegan", "halal-friendly"] });
+    assert.equal(eligible(item, request([item])), false);
+    for (const rule of [...dietRules, ...allergenRules]) assert.equal(avoidReason(item.food, [rule]), "No ingredient list");
+    assert.deepEqual(everydayPlates(request([item]), "balanced"), []);
+  }
+});
+
 test("the food guide sorts every reviewed dish the way it was reviewed", () => {
   assert.ok(foods.length > 700);
   for (const row of foods) {
     const { part, look } = guide(dish(row), row[1]);
     assert.deepEqual([part, look], [row[7], row[8]], row[0]);
+  }
+});
+
+test("a kept counter-specific main still anchors a target plate", () => {
+  const king = dish(find("The King"));
+  const bananas = dish(find("Bananas"));
+  for (const items of [[king, bananas], [king, bananas, dish(find("Cheeseburger"))]]) {
+    const req = request(items, { goals: { calories: 400 }, locks: { [king.id]: 1 } });
+    const plates = rankPlates(req);
+    assert.ok(plates.length > 0);
+    assert.ok(plates[0][bananas.id] > 0);
+    assert.ok(plates.every(p => p[king.id] === 1 && !p.Cheeseburger));
   }
 });
 

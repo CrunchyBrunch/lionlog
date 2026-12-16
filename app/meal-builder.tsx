@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { liveMenuBrowser, sampleMenuBrowser } from "../application/browser-container.ts";
+import { liveMenuBrowser, publishedMeals, sampleMenuBrowser } from "../application/browser-container.ts";
 import { activeServiceDate, createCoalescedRevalidation, menuForDisplay, millisecondsUntilMenuRevalidation, millisecondsUntilNextServiceDate } from "../application/service-date.ts";
 import { findFoods, type Sort } from "../domain/plate.ts";
 import { defaultPeriod, resumePeriod, plateKey, readPreference, savePreference } from "../application/plate-storage.ts";
@@ -20,6 +20,12 @@ export interface MealBuilderInitialData {
   readonly venues: readonly DiningVenue[];
   readonly menu: Menu;
 }
+
+// Public dining-area filters from LiveOn. Schedules change during finals and breaks.
+const hoursAreas: Record<string, string> = {
+  "psu:campus:11": "2746", "psu:campus:17": "2751", "psu:campus:14": "2721",
+  "psu:campus:13": "2881", "psu:campus:16": "3011",
+};
 
 const NO_VENUES: readonly DiningVenue[] = [];
 
@@ -43,6 +49,7 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
   const [temporaryScope, setTemporaryScope] = useState<Scope | null>(null);
   const [overridePeriod, setOverridePeriod] = useState<string>();
   const [resume, setResume] = useState<string>();
+  const [listings, setListings] = useState<ReturnType<typeof publishedMeals>>([]);
   const [selection, setSelection] = useState<MenuSelection>({ menu: initial.menu, venues: initial.venues });
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +68,7 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
   const [sort, setSort] = useState<Sort>("menu");
   const [panel, setPanel] = useState<Panel>(null);
   const [itemId, setItemId] = useState("");
-  const [showHidden, setShowHidden] = useState(false);
+  const [revealed, setRevealed] = useState("");
   const [showNumbers] = usePreference("numbers");
   const displayMenuDelay = millisecondsUntilMenuRevalidation(displayMenu.source);
 
@@ -129,6 +136,7 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
       setOverridePeriod(preferred ? active : undefined);
       setPeriodId(preferred ?? active);
       setServiceDate(date);
+      setIsLoading(true);
       setActivated(true);
     });
     return () => window.cancelAnimationFrame(frame);
@@ -235,7 +243,7 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
       .then((nextSelection) => {
         if (current && requestId === menuRequestId.current) {
           setSelection(nextSelection);
-
+          setListings(dataMode === "live" ? publishedMeals() : []);
         }
       })
       .catch(() => {
@@ -245,7 +253,7 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
         if (current && requestId === menuRequestId.current) setIsLoading(false);
       });
     return () => { current = false; };
-  }, [activated, contextLoading, hallId, menuBrowser, periodId, reloadRevision, serviceDate]);
+  }, [activated, contextLoading, dataMode, hallId, menuBrowser, periodId, reloadRevision, serviceDate]);
 
   async function chooseDataMode(nextMode: "live" | "sample") {
     if (nextMode === dataMode) return;
@@ -316,14 +324,32 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
     setTemporaryScope(null);
   }
 
+  function retryMenu() {
+    if (isLoading || contextLoading) return;
+    menuRequestId.current += 1;
+    setIsLoading(true);
+    setError(null);
+    setReloadRevision(current => current + 1);
+  }
+
   const day = activated && serviceDate === today ? "today" : new Date(serviceDate + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
   const period = periodName.toLowerCase();
   const ready = activated && contextReady && !error;
-  const unavailable = ready && !isLoading && displayMenu.source.mode === "unavailable";
+  const unavailable = !isSample && (!!error || (ready && displayMenu.source.mode === "unavailable" && (!isLoading || selection.menu !== initial.menu)));
+  const saved = ["cached", "stale"].includes(displayMenu.source.mode);
+  const empty = !isSample && ready && displayMenu.source.mode !== "unavailable" && !displayMenu.items.length;
+  const recovery = unavailable || empty;
+  const now = new Date().getTime();
+  const posted = isSample ? [] : listings.filter(entry => entry.serviceDate === serviceDate && Date.parse(entry.freshUntil) >= now);
+  const meals = periods.filter(p => p.id === periodId || posted.some(entry => entry.hallId === hallId && entry.mealPeriodId === p.id));
+  const elsewhere = halls.filter(h => h.id !== hallId && posted.some(entry => entry.hallId === h.id && entry.mealPeriodId === periodId));
+  const hours = "https://liveon.psu.edu/university-park/dining/location-hours?field_dining_area_2_target_id_verf=" + hoursAreas[hallId];
   const hasMenu = displayMenu.items.length > 0 && !error;
   const asking = activated && hasMenu && !plate.rules.answered && !historical;
   const fitting = displayedItems.filter(item => isNotice(item.food.name) || hiddenReason(item, plate.request) === null);
   const hiddenCount = displayedItems.length - fitting.length;
+  const view = JSON.stringify([revision, plate.rules.avoid, plate.rules.excluded]);
+  const showHidden = revealed === view;
   const rows = showHidden ? displayedItems : fitting;
   const open = (next: Panel, id = "") => { setPanel(next); setItemId(id); };
   const numbersOn = showNumbers === "on" || plate.mode === "numbers";
@@ -331,7 +357,7 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
 
   return (
     <main className="site-shell">
-      <div className="tabletop">
+      <div className={asking ? "tabletop onboarding" : "tabletop"}>
         <header className="topbar" id="top">
           <a className="brand" href="#top" aria-label="LionLog home">
             <svg width="32" height="32" viewBox="0 0 64 64" aria-hidden="true">
@@ -425,12 +451,31 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
           </div>
         </details>
 
-        <div className={asking ? "stage is-asking" : "stage"}>
+        {!isSample && activated && <div className="meal-nav">
+          {meals.length > 1 && <nav aria-label={"Meals at " + shortHall + " " + day}>
+            {meals.map(p => <button type="button" key={p.id} aria-current={p.id === periodId ? "true" : undefined}
+              disabled={contextLoading} onClick={() => choosePeriod(p.id)}>{p.displayName}</button>)}
+          </nav>}
+          <a href={hours} target="_blank" rel="noreferrer" aria-label={shortHall + " hours at Penn State (new tab)"}>
+            Hours <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 13 13 3M4 3h9v9" stroke="currentColor" strokeWidth="2"/></svg>
+          </a>
+        </div>}
+        <div className={asking || !hasMenu ? "stage is-asking" : "stage"}>
           <PlateArt picks={asking || !ready ? [] : plate.picks} plateKey={revision + JSON.stringify(plate.portions)} onPick={pickup ? undefined : id => open("item", id)} />
         </div>
       </div>
 
       <div className="board">
+        <div role="status" className="sr-only">
+          {activated && (isLoading ? "Checking the menu" : periodName + " at " + shortHall + (unavailable ? " unavailable" : empty ? ", no items listed" : ", " + displayMenu.source.label))}
+        </div>
+        {!isSample && ready && !unavailable && (saved || displayMenu.source.completeness === "partial") &&
+          <div className="menu-status">
+            <div>{saved && <strong>{displayMenu.source.mode === "cached" ? "Saved menu" : "Out of date"} · {formatAge(displayMenu.source.retrievedAt!)} </strong>}
+              {displayMenu.source.completeness === "partial" && <span>Partial menu · {displayMenu.source.omittedObservationCount} omitted</span>}
+            </div>
+            <button onClick={retryMenu} disabled={isLoading}>{isLoading ? "Checking…" : "Refresh menu"}</button>
+          </div>}
         {scopeError && <p role="alert" className="caution">This phone isn’t saving your stations. <button onClick={retryScope}>Try again</button></p>}
         {!!missing.length && !!venues.length && <p className="caution">Not here today: {missing.map(name => plainStation(stationLabel(name))).join(", ")}. {selected.length ? "Using your other stations." : "Pick another station above."}</p>}
         {resume && <p className="caution">You started {periods.find(p => p.id === resume)?.displayName.toLowerCase()} earlier. <button onClick={() => choosePeriod(resume)}>Open {resume}</button>
@@ -446,7 +491,7 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
             stations={pickupNames} stale={displayMenu.source.mode === "stale"} open={open} />
         ) : null}
 
-        <section className="menu-section" aria-labelledby="foods" aria-busy={isLoading}>
+        <section className="menu-section" data-snapshot-id={displayMenu.source.snapshotId} aria-labelledby={unavailable || (!pickup && hasMenu) ? "foods" : "menu-heading"} aria-busy={isLoading}>
           <p className="section-kicker sr-only">{!contextReady ? "Loading" : isSample ? "Sample demo" : `Source state: ${displayMenu.source.mode}`}</p>
           {!pickup && hasMenu && <h2 id="foods">Everything for {period}</h2>}
           {displayMenu.source.mode !== "unavailable" && displayMenu.source.retrievedAt && !pickup && <p className="updated">
@@ -473,14 +518,20 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
               </select>}
             </div>
           )}
-          {error ? (
+          {unavailable ? (
+            <div className="recovery">
+              <h2 id="foods">{serviceDate > today ? "No menu yet" : "Menu unavailable"}</h2>
+              <p>We couldn’t load {period} at {shortHall} {day}. {serviceDate > today ? "Check back on the day of your meal." : "The hall may still be open."}</p>
+              <div className="recovery-actions">
+                <button className="solid" disabled={isLoading} onClick={retryMenu}>{isLoading ? "Checking…" : "Try again"}</button>
+                {serviceDate !== today && <button className="today" onClick={() => chooseDate(today, false)}>Back to today</button>}
+              </div>
+            </div>
+          ) : error ? (
             <div className="empty-state" role="alert">{error}</div>
           ) : pickup ? null : displayedItems.length === 0 && (!isLoading || displayMenu.source.mode === "unavailable") ? (
             <div className="empty-state">
-              {!activated || !contextReady || isLoading && !unavailable ? "Finding today’s menu." : displayMenu.source.mode === "unavailable"
-                ? <><strong>No {period} menu at {shortHall} {serviceDate === today ? "right now" : "that day"}.</strong> Pick another hall above, or look at{" "}
-                  {periods.filter(p => p.id !== periodId).map((p, i, all) => <span key={p.id}>{i > 0 && (i === all.length - 1 ? " or " : ", ")}<button onClick={() => choosePeriod(p.id)}>{p.displayName.toLowerCase()}</button></span>)}.</>
-                : displayMenu.items.length > 0
+              {!activated || !contextReady || isLoading && !unavailable ? "Finding today’s menu." : displayMenu.items.length > 0
                   ? <>No foods match. {search ? <button onClick={() => setSearch("")}>Clear search</button> :
                     <button onClick={() => changeScope("all")}>Show the whole dining hall</button>}</>
                 : isSample
@@ -499,10 +550,19 @@ export function MealBuilder({ initial }: { readonly initial: MealBuilderInitialD
                   <FoodRow item={item} station={stationNames.get(item.venueId) ?? ""} plate={plate} numbers={numbersOn} />
                 </Fragment>;
               })}
-              {hiddenCount > 0 && <button className="show-hidden" aria-expanded={showHidden} onClick={() => setShowHidden(!showHidden)}>
+              {hiddenCount > 0 && <button className="show-hidden" aria-expanded={showHidden} onClick={() => setRevealed(showHidden ? "" : view)}>
                 {showHidden ? `Hide the ${hiddenCount} that don’t fit your food rules` : `${hiddenCount} hidden by your food rules. Show them`}</button>}
             </div>
           )}
+          {recovery && <div className="alternatives">
+            {elsewhere.length > 0 && <>
+              <h3>Also listed for {period} {day}</h3>
+              {elsewhere.map(h => <button key={h.id} onClick={() => chooseHall(h.id)}>
+                {h.displayName.replace(" / ", " · ")}<span aria-hidden="true">→</span>
+              </button>)}
+            </>}
+            {displayMenu.source.sourceUrl && <a href={displayMenu.source.sourceUrl} target="_blank" rel="noreferrer">Check Penn State’s daily menu ↗</a>}
+          </div>}
         </section>
 
         <footer className="about">
