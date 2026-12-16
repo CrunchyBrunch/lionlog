@@ -39,8 +39,9 @@ function greedy(request: MealRequest) {
   for (const kind of ["main", "side", "side"]) {
     let next = plate;
     for (const item of pool) {
-      if (role(item) !== kind || pool.some(other => plate[other.id] && sameFood(other, item))) continue;
-      for (const amount of optionsFor(item)) {
+      const station = stationLabel(request.stations.get(item.venueId)!);
+      if (role(item, station) !== kind || pool.some(other => plate[other.id] && sameFood(other, item))) continue;
+      for (const amount of optionsFor(item, station)) {
         const attempt = { ...plate, [item.id]: amount };
         const result = measure(request, attempt);
         if (result.error < error) { next = attempt; error = result.error; }
@@ -77,7 +78,7 @@ for (const entry of read("catalog.json").snapshots) {
       assert.ok(Object.keys(plate).length <= 3);
       for (const [id, n] of Object.entries(plate)) {
         const item = menu.items.find(food => food.id === id)!;
-        assert.ok(eligible(item, request) && (optionsFor(item, counter(item)).includes(n) || usualAmounts(item, guide(item, counter(item)).part, guide(item).look).includes(n)));
+        assert.ok(eligible(item, request) && (optionsFor(item, counter(item)).includes(n) || usualAmounts(item, guide(item, counter(item)).part, guide(item, counter(item)).look).includes(n)));
       }
     }
     const names = menu.items.filter(i => ranked[0][i.id]).map(i => i.food.name);

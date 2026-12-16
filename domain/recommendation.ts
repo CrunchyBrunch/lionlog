@@ -123,7 +123,7 @@ export function rankPlates(request: MealRequest): Portions[] {
   }
 
   // Bound work on oversized menus while searching all ordinary small menus.
-  const seeds = fixed.some(c => role(c.item) === "main") ? [fixed]
+  const seeds = fixed.some(c => role(c.item, stationLabel(c.station)) === "main") ? [fixed]
     : mains.slice(0, 64).map(main => [...fixed, main]);
   for (const seed of seeds) {
     if (seed.length > 3 || seed.some((a, i) => seed.slice(i + 1).some(b => sameFood(a.item, b.item)))) continue;

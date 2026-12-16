@@ -327,7 +327,7 @@ body:has(dialog[open]) { overflow: hidden; }
   .onboarding .stage { display: none; }
   .onboarding { padding-bottom: 6px; }
   .tabletop.onboarding + .board { padding-top: 18px; }
-  .question .choices { margin-bottom: 10px; }
+  .question .choices { margin-bottom: 14px; }
   .question .choices legend { margin-bottom: 4px; }
   .question .choices > div { gap: 6px; }
   .question .choices label span { min-height: 40px; }

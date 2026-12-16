@@ -54,6 +54,10 @@ export function guide(item: MenuItem, station = ""): Guide {
     const [part, look] = samples[food.id];
     return { part, look, fried: false };
   }
+  // A new build-your-own listing cannot describe a specific portion, even for manual additions.
+  if (/^[*.#\s]*(?:CYO|Made to Order|Weigh and Pay|MTO Hot Chocolate|PSU Bakery Items)\b/i.test(food.name)) {
+    return { part: "custom", look: "other", fried: false };
+  }
   const match = byName.get(food.name.toLowerCase());
   if (!match || (match.counter && match.counter !== station.replace(/\s+\(0\)$/, "").toUpperCase())) return other;
   return match;
