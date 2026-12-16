@@ -20,14 +20,25 @@ function lionLogMenuStatus(now, day) {
     if (catalog?.publication?.serviceDate !== day || !Array.isArray(catalog.snapshots)) {
       return 'current menu list unavailable';
     }
+    const n = catalog.snapshots.length;
+    if (n > 0 && catalog.publication.recognizedEmptySnapshotCount === n
+      && catalog.publication.expectedSnapshotCount === n && catalog.publication.publishedSnapshotCount === n
+      && catalog.snapshots.every(s => s?.serviceDate === day && s.sourceObservationCount === 0
+        && s.publishedObservationCount === 0 && Date.parse(s.freshUntil) > now)) return 'inconclusive';
     const menus = catalog.snapshots.filter(s => s?.serviceDate === day
       && s.publishedObservationCount > 0 && Date.parse(s.freshUntil) > now
       && /^\.\/snapshots\/\d{4}-\d\d-\d\d\/\d+\/[a-z-]+\.json$/.test(s.snapshotUrl));
     if (!menus.length) return 'no current menu items';
     for (const s of menus) {
       const menu = json(s.snapshotUrl.slice(2));
-      if (menu?.query?.serviceDate === day && menu.snapshotId === s.snapshotId
-        && Array.isArray(menu.stations) && menu.stations.some(t => t?.items?.length > 0)) return 'available';
+      if (menu?.schemaVersion !== 'lionlog.psu-menu.v2' || menu.query?.serviceDate !== day
+        || !s.snapshotId || menu.snapshotId !== s.snapshotId || menu.query.hallId !== s.hallId
+        || menu.query.mealPeriodId !== s.mealPeriodId || !(Date.parse(menu.freshUntil) > now)
+        || !Array.isArray(menu.stations) || !menu.stations.every(t => Array.isArray(t?.items))) continue;
+      const items = menu.stations.flatMap(t => t.items);
+      if (items.length === s.publishedObservationCount && items.every(item =>
+        typeof item?.name === 'string' && item.name.trim() && typeof item.observationId === 'string'
+        && item.observationId.trim())) return 'available';
     }
     return 'menu files unavailable';
   } catch { return 'inconclusive'; }

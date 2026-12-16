@@ -18,7 +18,7 @@ try {
 } finally { rmSync(dir,{recursive:true,force:true}); }
 const day = '2026-12-16';
 const root = 'https://crunchybrunch.github.io/lionlog/';
-const menu = { snapshotId:'safe', snapshotUrl:'./snapshots/2026-12-16/11/lunch.json',
+const menu = { snapshotId:'safe', hallId:'11', mealPeriodId:'lunch', snapshotUrl:'./snapshots/2026-12-16/11/lunch.json',
   serviceDate:day, publishedObservationCount:1, freshUntil:'2026-12-17T04:30:00Z' };
 function fixture() {
   let now = 0, mode, time, attempts = 0;
@@ -38,8 +38,13 @@ function fixture() {
       if (mode==='network') throw Error('unknown');
       const catalog = {publication:{serviceDate:mode==='stale'?'2026-12-15':day},
         snapshots:[mode==='escape'?{...menu,snapshotUrl:'https://example.invalid/'}:menu]};
+      if(mode==='empty'){
+        Object.assign(catalog.publication,{recognizedEmptySnapshotCount:1,expectedSnapshotCount:1,publishedSnapshotCount:1});
+        catalog.snapshots=[{...menu,sourceObservationCount:0,publishedObservationCount:0}];
+      }
       const body = url===root?'data-lionlog-shell':JSON.stringify(url.endsWith('catalog.json')?catalog:
-        {query:{serviceDate:day},snapshotId:'safe',stations:[{items:[{}]}]});
+        {schemaVersion:'lionlog.psu-menu.v2',query:{serviceDate:day,hallId:'11',mealPeriodId:'lunch'},
+          snapshotId:'safe',freshUntil:menu.freshUntil,stations:[{items:[mode==='broken'?{}:{name:'Pear',observationId:'a'}]}]});
       const status = mode==='quota'?429:mode==='site'?503:
         url.endsWith('/lunch.json')&&['missing','ambiguous'].includes(mode)?404:200;
       return {getResponseCode:()=>status,getContentText:()=>body};
@@ -61,7 +66,7 @@ test('workflow failure, missing proof, recovery and isolated menu misses stay si
   assert.ok(f.reads.every(([url,o])=>url.startsWith(root)&&!o.headers&&o.followRedirects===false));
 });
 
-for (const mode of ['missing','site','stale']) test(mode+' outage sends once and silently rearms after two healthy polls',()=>{
+for (const mode of ['missing','site','stale','broken']) test(mode+' outage sends once and silently rearms after two healthy polls',()=>{
   const f=fixture();
   f.poll(mode,0);f.poll(mode,5);
   assert.equal(f.mail.length,0);
@@ -89,4 +94,11 @@ test('ambiguous delivery keeps the pending latch and never resends',()=>{
   assert.throws(()=>f.poll('missing',15),/Prior email/);
   assert.equal(f.attempts(),1);
   assert.ok(f.props.get('production-mail-pending'));
+});
+
+test('explicitly empty listings do not claim an outage or prove recovery',()=>{
+  const f=fixture();
+  for(const minute of [0,5,10]) f.poll('empty',minute);
+  assert.equal(f.mail.length,0);
+  assert.equal(JSON.parse(f.props.get('production-menu-health')).status,'inconclusive');
 });
