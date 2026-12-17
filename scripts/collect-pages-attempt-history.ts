@@ -1,3 +1,4 @@
+import { assertStagingFailure, CHECKOUT_STEP, NODE_STEP, STAGE_STEPS, type StagingFailure } from "./staging-failure.ts";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -40,6 +41,7 @@ export interface CollectedAttemptEvidence {
     content: Record<string, unknown>;
   };
   checkpointGraphSha256?: string;
+  stagingFailure?: StagingFailure;
 }
 
 export interface LegacyStepEvidence {
@@ -164,8 +166,13 @@ export async function collectPagesAttemptHistory(options: {
       const contract = incidentContracts.get(key) ?? null;
       // Reviewed incidents bind every historical job and step exactly below. Current
       // workflow shape applies only to attempts without an incident contract.
-      const checkpointGraphSha256 = (options.checkpoint || options.strictCheckpointEvidence) && !contract
-        ? validateCheckpointJobGraph(attemptRun, jobs) : null;
+      const strict = (options.checkpoint || options.strictCheckpointEvidence) && !contract;
+      const stagingFailure = strict && options.productionRef && latestAttempt === 1 && artifacts.length === 1
+        && attemptRun.conclusion === "failure" && jobs.some(value => {
+          const job = value as Record<string, unknown>;
+          return job.name === "validate-and-stage" && job.conclusion === "failure";
+        }) ? { jobs: jobs as Record<string, unknown>[], artifact: artifacts[0] as Record<string, unknown> } : undefined;
+      const checkpointGraphSha256 = strict && !stagingFailure ? validateCheckpointJobGraph(attemptRun, jobs) : null;
       const steps = jobs.flatMap((jobValue) => {
         const job = jobValue as { steps?: unknown };
         if (job.steps === undefined) return [];
@@ -200,7 +207,7 @@ export async function collectPagesAttemptHistory(options: {
         }
         publishedResolution = collected.resolution;
       }
-      evidence.push({
+      const collected: CollectedAttemptEvidence = {
         runId,
         workflowId: number(attemptRun.workflow_id, "Attempt workflow ID"),
         workflowPath: string(attemptRun.path, "Attempt workflow path"),
@@ -219,7 +226,10 @@ export async function collectPagesAttemptHistory(options: {
         legacyEvidence,
         receipt,
         ...(checkpointGraphSha256 === null ? {} : { checkpointGraphSha256 }),
-      });
+        ...(stagingFailure ? { stagingFailure } : {}),
+      };
+      if (stagingFailure) assertStagingFailure(collected, productionBranch, options.currentRunId);
+      evidence.push(collected);
     }
   }
   return evidence.sort((left, right) => left.runId - right.runId || left.runAttempt - right.runAttempt);
@@ -448,20 +458,12 @@ function legacyEvidenceMatchesCollection(legacy: LegacyAttemptEvidence, collecti
   });
 }
 
-const CHECKOUT_STEP = "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
-const NODE_STEP = "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020";
 const COMMON_CHECKPOINT_STEPS = new Set([
   "Set up job", "Complete job", CHECKOUT_STEP, NODE_STEP,
   `Post ${CHECKOUT_STEP}`, `Post ${NODE_STEP}`, "Run npm ci --ignore-scripts --omit=dev",
 ]);
 const CHECKPOINT_JOB_STEPS = {
-  "validate-and-stage": [
-    "Validate immutable input shapes", "Read exact GitHub provenance",
-    "Bind the exact public predecessor before approval", "Download exact retained inputs",
-    "Validate candidate and extract exact site bytes", "Stage exact bytes with official Pages artifact action",
-    "Re-download and verify staged bytes", "Retain compact preapproval evidence",
-    "Normalize retained preapproval wrapper digest", "Publish release authorization summary",
-  ],
+  "validate-and-stage": STAGE_STEPS,
   deploy: [
     "Download exact preapproval summary", "Recheck all authority immediately before submission",
     "Record official submission boundary", "Deploy with official Pages action",

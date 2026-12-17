@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { appendFile, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { readGitHubArtifact } from "./read-github-artifact.ts";
 import { parseArtifactZip } from "./artifact-zip.ts";
 import { assertNoScheduledCandidateConflict } from "./refresh-preflight.ts";
 import { verifyDiscussionAdmission, type DiscussionWake } from "./discussion-admission.ts";
@@ -380,15 +381,9 @@ class GitHubApi implements DailyApi {
     return (await this.request("graphql", { query, variables }, budgetMs)).json();
   }
   async bytes(route: string, budgetMs?: number): Promise<Buffer> {
-    const timeout = Math.min(120_000, budgetMs ?? 120_000);
-    if (!Number.isFinite(timeout) || timeout < 1) throw new Error("Artifact request has no daily window remaining.");
-    const response = await fetch(`https://api.github.com/${route}`, { redirect: "follow",
-      headers: { accept: "application/vnd.github+json", authorization: `Bearer ${this.token}`,
-        "x-github-api-version": "2026-03-10" }, signal: AbortSignal.timeout(Math.floor(timeout)) });
-    if (!response.ok || !response.url.startsWith("https://")) throw new Error(`Artifact download returned HTTP ${response.status}.`);
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (bytes.length === 0 || bytes.length > 115 * 1024 * 1024) throw new Error("Artifact download size is invalid.");
-    return bytes;
+    const prefix = "repos/" + REPOSITORY + "/actions/artifacts/";
+    if (!route.startsWith(prefix) || !route.endsWith("/zip")) throw new Error("Unexpected artifact route.");
+    return readGitHubArtifact(route.slice(prefix.length, -4), "zip", this.token, { budgetMs });
   }
   async dispatch(workflow: string, branch: string, inputs: Record<string, string>, budgetMs?: number): Promise<number> {
     let response: Response;

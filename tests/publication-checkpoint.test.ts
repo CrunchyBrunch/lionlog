@@ -15,6 +15,7 @@ import {
   assertReviewedEmptyPagesStatusBoundary,
 } from "../scripts/publication-checkpoint.ts";
 import { createFlatReceipt, isReviewedIncidentPredecessor, verifyFinalState, type Incident, type PriorAttemptEvidence } from "../scripts/supported-pages-control.ts";
+import { assertStagingFailure } from "../scripts/staging-failure.ts";
 import { collectPagesAttemptHistory } from "../scripts/collect-pages-attempt-history.ts";
 import { advanceRefreshCheckpoint, assertTrustedWriterEnvironment } from "../scripts/advance-refresh-checkpoint.ts";
 import { assertTrustedBootstrapEnvironment } from "../scripts/bootstrap-publication-checkpoint.ts";
@@ -841,6 +842,69 @@ for (const standingPolicy of [BOUNDED_NAME_OMISSION_POLICY, PERCENT_NAME_OMISSIO
     () => verifyBoundedCheckpoint(standingPolicy));
 }
 
+
+function failedReadback() {
+  const branch = "lionlog-production";
+  const run = { id: 12, workflow_id: 347_992_874, run_attempt: 1, event: "workflow_dispatch",
+    path: ".github/workflows/deploy-github-pages.yml", head_sha: source, head_branch: branch,
+    status: "completed", conclusion: "failure" };
+  const artifact = { id: 50, name: "lionlog-pages-12-1", digest, workflow_run: { id: run.id, head_sha: source,
+    head_branch: branch, head_repository_id: 1_346_360_244, repository_id: 1_346_360_244 } };
+  const checkout = "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
+  const node = "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020";
+  const steps = [
+    "Set up job", checkout, node, "Run npm ci --ignore-scripts --omit=dev", "Validate immutable input shapes",
+    'Run echo "staged=lionlog-pages-12-1" >> "$GITHUB_OUTPUT"', "Read exact GitHub provenance",
+    "Bind the exact public predecessor before approval", "Download exact retained inputs",
+    "Validate candidate and extract exact site bytes", "Stage exact bytes with official Pages artifact action",
+    "Re-download and verify staged bytes", "Retain compact preapproval evidence",
+    "Normalize retained preapproval wrapper digest", "Publish release authorization summary",
+    "Post " + node, "Post " + checkout, "Complete job",
+  ].map((name, i) => ({ name, number: i < 15 ? i + 1 : i + 14, status: "completed",
+    conclusion: i === 11 ? "failure" : i > 11 && i <= 15 ? "skipped" : "success" }));
+  const jobs = ["validate-and-stage", "deploy", "verify-public"].map((name, i) => ({
+    id: 200 + i, name, run_id: 12, run_attempt: 1, head_sha: source, head_branch: branch,
+    status: "completed", conclusion: i ? "skipped" : "failure", steps: i ? [] : steps,
+    runner_id: i ? null : 77, runner_name: i ? null : "hosted",
+  }));
+  const artifacts = [artifact];
+  const fetchImpl: typeof fetch = async input => {
+    const path = new URL(String(input)).pathname;
+    if (path.endsWith("/runs")) return json({ total_count: 1, workflow_runs: [run] });
+    if (path.endsWith("/12/attempts/1")) return json(run);
+    if (path.endsWith("/12/attempts/1/jobs")) return json({ total_count: jobs.length, jobs });
+    if (path.endsWith("/12/artifacts")) return json({ total_count: artifacts.length, artifacts });
+    throw new Error(path);
+  };
+  return { jobs, run, artifacts, fetchImpl };
+}
+
+const readbackOptions = { repository: "CrunchyBrunch/lionlog", token: "fixture", currentRunId: 25,
+  incidentHistory: { historyVersion: "lionlog.pages-incident-history.v1", incidents: [] },
+  strictCheckpointEvidence: true, productionRef: "refs/heads/lionlog-production" };
+
+test("staged read failure needs positive, complete first-attempt evidence before recovery", async () => {
+  const collect = (fixture: ReturnType<typeof failedReadback>) =>
+    collectPagesAttemptHistory({ ...readbackOptions, fetchImpl: fixture.fetchImpl });
+  const [prior] = await collect(failedReadback());
+  assert.ok(prior.stagingFailure);
+  assert.throws(() => assertStagingFailure(prior, prior.headBranch, 11), /later producer/);
+  const changes: Array<(f: ReturnType<typeof failedReadback>) => void> = [
+    f => f.jobs.pop(), f => f.jobs.push(f.jobs[1]), f => { f.jobs[1].conclusion = "cancelled"; },
+    f => { f.jobs[2].runner_id = 77; }, f => { f.jobs[1].steps = f.jobs[0].steps.slice(0, 1); },
+    f => { f.jobs[0].steps[11].conclusion = "cancelled"; }, f => { f.jobs[0].steps[12].conclusion = "success"; },
+    f => f.jobs[0].steps.splice(5, 1), f => { f.jobs[0].steps[11].name = "Deploy with official Pages action"; },
+    f => { f.artifacts[0].workflow_run.head_sha = sha; }, f => { f.artifacts[0].name = "another-upload"; },
+    f => f.artifacts.push({ ...f.artifacts[0], id: 51 }), f => f.artifacts.pop(),
+    f => { f.run.run_attempt = 2; }, f => { f.jobs[1].head_sha = sha; }, f => { f.run.conclusion = "cancelled"; },
+  ];
+  for (const change of changes) {
+    const fixture = failedReadback();
+    change(fixture);
+    await assert.rejects(collect(fixture), change.toString());
+  }
+});
+
 async function verifyBoundedCheckpoint(standingPolicy: typeof BOUNDED_NAME_OMISSION_POLICY | typeof PERCENT_NAME_OMISSION_POLICY) {
   const predecessor = publicationFixture();
   const current = publicationFixture({ runId: 11, releaseIdValue: "7".repeat(64), sourceShaValue: sha, standingPolicy });
@@ -888,6 +952,32 @@ async function verifyBoundedCheckpoint(standingPolicy: typeof BOUNDED_NAME_OMISS
   assert.throws(() => verifyFinalState({ ...gate, candidateManifestBytes: predecessor.manifestBytes }), /staged digest/);
   assert.throws(() => verifyFinalState({ ...gate, summary: { ...summary,
     release: { ...release, sourceObservationCount: menu.sourceObservationCount + 1, publishedObservationCount: menu.publishedObservationCount + 1 } } }), /staged release evidence/);
+
+  // A failed readback after the checkpoint can precede a new candidate, never serve as the boundary.
+  const failed = failedReadback();
+  const [prior] = await collectPagesAttemptHistory({ ...readbackOptions, fetchImpl: failed.fetchImpl });
+  const next = publicationFixture({ runId: 25, releaseIdValue: manifest.releaseId, sourceShaValue: sha, standingPolicy });
+  const laterGate = { ...gate, summary: { ...summary, workflow: { ...workflow, runId: 25 },
+    staged: { ...summary.staged, artifactName: "lionlog-pages-25-1" } }, state: { ...finalState,
+    workflowRun: { ...finalState.workflowRun, id: 25 }, priorAttempts: [prior],
+    stagedArtifacts: [{ ...finalState.stagedArtifacts[0], name: "lionlog-pages-25-1" }] } };
+  assert.equal(verifyFinalState(laterGate).release.id, manifest.releaseId);
+  const bad = structuredClone(laterGate.state);
+  bad.priorAttempts[0].stagingFailure!.jobs[1].conclusion = "failure";
+  assert.throws(() => verifyFinalState({ ...laterGate, state: bad }), /skipped/);
+  const migration = (includeSuccess: boolean) => preparePublicationCheckpoint({
+    ...readbackOptions, previous: validated(), authorizedWriterId: 123, expectedParentSha: state.commitSha,
+    manifestBytes: next.manifestBytes, fetchImpl: async (input, init) => {
+      const url = String(input);
+      if (url.includes("/actions/workflows/347992874/runs?")) {
+        const runs = (includeSuccess ? [25, 12, 10] : [12, 10]).map(id => ({ id, run_attempt: 1 }));
+        return json({ total_count: runs.length, workflow_runs: runs });
+      }
+      return url.includes("/runs/12/") ? failed.fetchImpl(input, init) : next.fetchImpl(input, init);
+    },
+  });
+  await assert.rejects(migration(false), /known-good publication/);
+  assert.equal((await migration(true)).checkpoint.boundary.runId, 25);
 
   // The December 2 workflow's checkpoint-bounded history omitted the reviewed October
   // incident and the October 30 known-good boundary. Replay that ordering with a signed-state fixture.

@@ -1,3 +1,4 @@
+import { assertStagingFailure } from "./staging-failure.ts";
 import { createHash } from "node:crypto";
 import {
   LIONLOG_REPOSITORY,
@@ -641,6 +642,10 @@ export async function preparePublicationCheckpoint(options: {
         && !reviewed)) {
       throw new Error("Checkpoint proposal includes an unresolved or nonstandard attempt.");
     }
+    if (attempt.stagingFailure !== undefined) {
+      if (incident || !options.previous || !options.productionRef) throw new Error("Unexpected staging failure evidence.");
+      continue;
+    }
     if (!isKnownGoodAttempt(attempt) && !isProvenPreSubmissionFailure(attempt)
       && !reviewed) {
       throw new Error("Checkpoint proposal includes an unknown submission outcome.");
@@ -656,6 +661,9 @@ export async function preparePublicationCheckpoint(options: {
   catch { throw new Error("Checkpoint manifest JSON is invalid."); }
   const manifest = validatePublicationReleaseManifest(manifestValue);
   assertStandingReceiptMatchesManifest(receipt, manifest);
+  for (const attempt of attempts) {
+    if (attempt.stagingFailure) assertStagingFailure(attempt, productionBranch, manifest.source.workflowRunId);
+  }
   const manifestSha256 = createHash("sha256").update(options.manifestBytes).digest("hex");
   const candidate = receipt.candidate as typeof receipt.candidate & { sourceSha?: unknown };
   if (candidate.manifestSha256 !== manifestSha256 || candidate.sourceSha !== manifest.source.commitSha
