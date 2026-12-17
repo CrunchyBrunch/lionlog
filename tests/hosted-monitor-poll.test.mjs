@@ -63,7 +63,7 @@ const binding = { version: 'lionlog.discussion-binding.v1', stage: 'complete', s
 const zip = Buffer.from('synthetic binding archive');
 const publicBody = JSON.stringify({ releaseId });
 
-function fixture({ mode = 'external', run = receiver, proofDate = day, proofPromotion = 91, proofCandidate = 90,
+function fixture({ staging = {}, mode = 'external', run = receiver, proofDate = day, proofPromotion = 91, proofCandidate = 90,
   signed = true, verified = true, tamperedManifest = false, step = admission, bound = binding,
   brokenCollector = false, mailThrows = false, previous = {}, now = '2026-11-21T17:28:00Z',
   writerRun = writer, observedMarker = publicBody, originalHost = false,
@@ -151,6 +151,7 @@ function fixture({ mode = 'external', run = receiver, proofDate = day, proofProm
       assert.ok(url.startsWith(urlRoot));
       assert.equal(options.headers.Authorization, 'Bearer synthetic-read-only-token');
       const route = url.slice(urlRoot.length);
+      if (Object.hasOwn(staging, route)) return response(200, staging[route]);
       if (route === 'git/ref/heads/lionlog-publication-state') {
         return githubStatus === 200 ? response(200, { object: { sha: state } }) : response(githubStatus, {});
       }
@@ -185,7 +186,7 @@ function fixture({ mode = 'external', run = receiver, proofDate = day, proofProm
   };
   const host = originalHost ? read('tests/fixtures/hosted-monitor-Code.gs').replace('monitor-recipient@example.invalid', recipient)
     : patchedHost();
-  vm.runInNewContext(read('monitor/DispatchAdapter.gs') + '\n' + read('monitor/PollBridge.gs') + '\n' + host, context);
+  vm.runInNewContext(read('monitor/DispatchAdapter.gs') + '\n' + read('monitor/PollBridge.gs') + '\n' + read('monitor/StageRevisions.gs') + '\n' + host, context);
   return {
     props, mails, urls, logs,
     poll() {
@@ -480,4 +481,42 @@ test('expired current-day proof still raises completion-freshness', () => {
   assert.equal(result.detail.publishedDate, day);
   assert.equal(result.alerts['completion-freshness'], true);
   assert.match(f.mails[0][1], /ALERT completion-freshness/);
+});
+
+test('locked afternoon staging preserves the morning proof and detects subsequent failures', () => {
+  const head = 'f'.repeat(40);
+  const success = { status: 'completed', conclusion: 'success', run_attempt: 1 };
+  const job = { ...success, run_id: 300, head_sha: head };
+  const latest = { ...success, id: 300, updated_at: day + 'T18:02:00Z' };
+  const staging = {
+    'actions/workflows/stage-revisions.yml/runs?event=workflow_dispatch&branch=main&per_page=1':
+      { total_count: 1, workflow_runs: [latest] },
+    'actions/runs/300': { ...latest, path: '.github/workflows/stage-revisions.yml',
+      repository: { id: 1346360244, full_name: 'CrunchyBrunch/lionlog' },
+      head_branch: 'main', head_sha: head, event: 'workflow_dispatch' },
+    'actions/runs/300/approvals': [{ state: 'approved', user: { id: 296610507 },
+      environments: [{ id: 80, name: 'lionlog-staging' }] }],
+    'actions/runs/300/attempts/1/jobs?per_page=100': { total_count: 2, jobs: [
+      { ...job, name: 'preview' },
+      { ...job, name: 'Stage release from ' + receiverSha + ' ' + productionSha,
+        steps: [{ ...success, name: 'Advance pins and verify readback' }] },
+    ] },
+    'git/ref/heads/main': { ref: 'refs/heads/main', object: { type: 'commit', sha: head } },
+    ['git/ref/heads/' + prodBranch]: { ref: 'refs/heads/' + prodBranch, object: { type: 'commit', sha: head } },
+  };
+  const f = fixture({ staging, now: day + 'T18:05:00Z' });
+  f.props.set('LIONLOG_MONITOR_STAGE_ENVIRONMENT_ID', '80');
+  assert.equal(f.poll().detail.stageRun, 300);
+  assert.equal(f.props.get('LIONLOG_MONITOR_RECEIVER_SHA'), head);
+  assert.equal(f.props.get('LIONLOG_MONITOR_PRODUCTION_SHA'), head);
+  assert.equal(f.poll().detail.sequenceComplete, true);
+  assert.equal(f.mails.length, 0);
+  latest.id++;
+  latest.conclusion = 'failure';
+  const failed = f.poll();
+  assert.equal(failed.alerts['revision-staging'], true);
+  assert.equal(failed.detail.sequenceComplete, true);
+  assert.match(f.mails[0][1], /ALERT revision-staging/);
+  f.poll();
+  assert.equal(f.mails.length, 1);
 });

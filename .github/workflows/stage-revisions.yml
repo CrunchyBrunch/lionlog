@@ -1,0 +1,106 @@
+name: Stage LionLog revisions
+run-name: Stage ${{ inputs.scope }} at ${{ github.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Reviewed full main commit SHA
+        required: true
+        type: string
+      scope:
+        description: Advance only the receiver or also fast-forward production
+        required: true
+        type: choice
+        options: [receiver, release]
+
+permissions: {}
+
+env:
+  TARGET: ${{ inputs.revision }}
+  SCOPE: ${{ inputs.scope }}
+  PREVIOUS_RECEIVER: ${{ vars.LIONLOG_DISPATCH_RECEIVER_SHA }}
+  PREVIOUS_PRODUCTION: ${{ vars.LIONLOG_PRODUCTION_SHA }}
+  PRODUCTION_REF: ${{ vars.LIONLOG_PRODUCTION_REF }}
+  WRITER_ID: ${{ vars.LIONLOG_PUBLICATION_WRITER_ID }}
+  UPDATE_RULE: ${{ vars.LIONLOG_STAGE_UPDATE_RULE_ID }}
+  STAGE_ENV: ${{ vars.LIONLOG_STAGE_ENVIRONMENT_ID }}
+
+jobs:
+  preview:
+    if: >-
+      github.repository == 'CrunchyBrunch/lionlog' &&
+      github.repository_id == '1346360244' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.workflow_ref == 'CrunchyBrunch/lionlog/.github/workflows/stage-revisions.yml@refs/heads/main' &&
+      github.run_attempt == 1 && github.sha == inputs.revision &&
+      vars.LIONLOG_DISPATCH_MODE == 'external' &&
+      vars.LIONLOG_STAGE_ENVIRONMENT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      proof: ${{ steps.check.outputs.proof }}
+      receiver: ${{ steps.check.outputs.receiver }}
+      production: ${{ steps.check.outputs.production }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --omit=dev
+      - id: check
+        run: node --experimental-strip-types scripts/preview-revisions.ts
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  stage:
+    needs: preview
+    name: Stage ${{ inputs.scope }} from ${{ needs.preview.outputs.receiver }} ${{ needs.preview.outputs.production }}
+    if: >-
+      github.run_attempt == 1 && github.ref == 'refs/heads/main' &&
+      github.sha == inputs.revision && needs.preview.outputs.proof != ''
+    environment: lionlog-staging
+    concurrency:
+      group: lionlog-revision-staging
+      queue: max
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Recheck approval and preview evidence
+        run: node scripts/stage-revisions.mjs --check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_PROOF: ${{ needs.preview.outputs.proof }}
+      - id: staging-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
+        with:
+          client-id: ${{ vars.LIONLOG_STAGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.LIONLOG_STAGE_PRIVATE_KEY }}
+          # This action has no Variables input. Use only the dedicated
+          # LionLog installation with Contents + Variables write.
+      - name: Advance pins and verify readback
+        run: node scripts/stage-revisions.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_TOKEN: ${{ steps.staging-token.outputs.token }}
+          EXPECTED_PROOF: ${{ needs.preview.outputs.proof }}

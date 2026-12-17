@@ -44,6 +44,17 @@ function pollLionLogMonitorDispatch(now, day, token, previous) {
     Object.keys(previous).filter(key => previous[key] === true));
   // An omitted key leaves the existing incident in place in dryRunPoll.
   const alerts = Object.fromEntries(evaluated.events.map(event => [event.key, event.status === 'alert']));
+  // Staging must never suppress independent publication or incident evidence.
+  const props = PropertiesService.getScriptProperties();
+  const environment = props.getProperty('LIONLOG_MONITOR_STAGE_ENVIRONMENT_ID');
+  if (environment && minuteOf(now) >= '13:00' && minuteOf(now) < '23:00') {
+    try {
+      evidence.stageRun = syncLionLogRevisions(now, day, token, props, environment);
+      if (evidence.stageRun) alerts['revision-staging'] = false;
+    } catch {
+      alerts['revision-staging'] = true;
+    }
+  }
   return { alerts, detail: evidence };
 }
 
