@@ -1,3 +1,4 @@
+import { assertStagingFailure, type StagingFailure } from "./staging-failure.ts";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
@@ -93,6 +94,7 @@ export interface FinalState {
 }
 
 export interface PriorAttemptEvidence {
+  stagingFailure?: StagingFailure;
   runId: number;
   workflowId: number;
   workflowPath: string;
@@ -312,6 +314,12 @@ export function verifyFinalState(options: {
       throw new Error("Earlier Pages attempt history is incomplete or invalid.");
     }
     const incident = incidentMap.get(priorKey);
+    if (prior.stagingFailure !== undefined) {
+      if (incident || !options.checkpoint || !options.productionRef || summary.operation !== "promote"
+        || prior.runId >= summary.workflow.runId) throw new Error("Unexpected staging failure evidence.");
+      assertStagingFailure(prior, branch, summary.candidate.runId);
+      continue;
+    }
     if (isKnownGoodAttempt(prior) || isProvenPreSubmissionFailure(prior)) {
       if (prior.incidentEvidence !== null || prior.publishedResolution != null
         || incident?.outcome === "resolved-published-browser-unverified") {

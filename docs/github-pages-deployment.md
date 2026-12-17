@@ -38,7 +38,13 @@ The `github-pages` environment must restrict deployment to `main` and require re
 
 ## Failed and uncertain attempts
 
-The workflow never retries a deployment. History collection uses bounded, attempt-specific run/job and uniquely named receipt evidence. Only an exact fully verified `knownGood` attempt or an affirmative final-gate failure whose submission boundary and deploy step were both skipped clears automatically. Cancellation, interruption, missing evidence, incomplete jobs, and ambiguous multi-attempt history remain unresolved and block a later submission. A source-reviewed incident-history entry is required to resolve historical uncertainty from authoritative evidence.
+Artifact metadata and ZIP contents can become visible at different times. Daily workflow downloads retry the same numeric GitHub GET after 2, 4 and 8 seconds on HTTP 404, 408, 500, 502, 503 or 504 within one two-minute budget. The signed storage redirect receives no GitHub credential. A successful read still has to pass the original digest, provenance and inventory checks. Invalid content, permission errors and exhausted reads stop the job.
+
+The workflow never retries a deployment. History collection uses bounded, attempt-specific run/job and uniquely named receipt evidence. A fully verified `knownGood` attempt or a receipted final-gate failure with skipped submission and deploy steps can clear automatically.
+
+For automatic publication after a signed checkpoint, one other outcome can precede a **newer producer**. The first attempt failed specifically at staged readback after successful validation and upload. GitHub must show the complete expected staging sequence, exactly one matching staged artifact, and both downstream jobs completed as skipped with empty step lists and no runner. The final gate and checkpoint writer each verify that evidence. The failure cannot become a checkpoint or authorize the same candidate again. See [the December 17 failed job](https://github.com/CrunchyBrunch/lionlog/actions/runs/50033672126/job/154237654926). A missing receipt alone proves nothing.
+
+Cancellation, interruption, missing evidence, incomplete jobs, and ambiguous multi-attempt history remain unresolved and block a later submission. A source-reviewed incident-history entry is required to resolve historical uncertainty from authoritative evidence.
 
 Legacy run `35221481720` is reconciled once in `infrastructure/publication/pages-incident-history.json` as `resolved-unknown-no-publication`: retained evidence did not establish a completed publication and the public marker remained absent. The record preserves uncertainty and does not infer non-submission merely from missing custom-ledger data.
 

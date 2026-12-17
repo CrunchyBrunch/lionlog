@@ -68,7 +68,7 @@ jobs:
             '[.artifacts[] | select(.name == $name and .expired == false)] | if length == 1 then .[0].id else error("receipt artifact missing or ambiguous") end' \
             work/refresh-checkpoint/artifacts.json)"
           RECEIPT_DIGEST="$(jq -er --argjson id "$RECEIPT_ID" '.artifacts[] | select(.id == $id) | .digest' work/refresh-checkpoint/artifacts.json)"
-          gh api "repos/${{ github.repository }}/actions/artifacts/$RECEIPT_ID/zip" > work/refresh-checkpoint/receipt.zip
+          node --experimental-strip-types scripts/read-github-artifact.ts zip "$RECEIPT_ID" work/refresh-checkpoint/receipt.zip
           node --experimental-strip-types scripts/artifact-digest.ts --expected="$RECEIPT_DIGEST" --file=work/refresh-checkpoint/receipt.zip > /dev/null
           node --experimental-strip-types scripts/artifact-zip.ts --zip=work/refresh-checkpoint/receipt.zip \
             --output=work/refresh-checkpoint/receipt --expected=pages-receipt.json
@@ -78,11 +78,11 @@ jobs:
             "$RECEIPT" > /dev/null
           CANDIDATE_ID="$(jq -er .candidate.artifactId "$RECEIPT")"
           CANDIDATE_DIGEST="$(jq -er .candidate.artifactDigest "$RECEIPT")"
-          gh api "repos/${{ github.repository }}/actions/artifacts/$CANDIDATE_ID" > work/refresh-checkpoint/candidate-metadata.json
+          node --experimental-strip-types scripts/read-github-artifact.ts metadata "$CANDIDATE_ID" work/refresh-checkpoint/candidate-metadata.json
           jq -e --argjson id "$CANDIDATE_ID" --arg digest "$CANDIDATE_DIGEST" --arg sha "$RUN_SHA" \
             '.id == $id and .digest == $digest and .expired == false and .workflow_run.head_sha == $sha' \
             work/refresh-checkpoint/candidate-metadata.json > /dev/null
-          gh api "repos/${{ github.repository }}/actions/artifacts/$CANDIDATE_ID/zip" > work/refresh-checkpoint/candidate.zip
+          node --experimental-strip-types scripts/read-github-artifact.ts zip "$CANDIDATE_ID" work/refresh-checkpoint/candidate.zip
           node --experimental-strip-types scripts/artifact-digest.ts --expected="$CANDIDATE_DIGEST" --file=work/refresh-checkpoint/candidate.zip > /dev/null
           node --experimental-strip-types scripts/artifact-zip.ts --zip=work/refresh-checkpoint/candidate.zip \
             --output=work/refresh-checkpoint/candidate --expected=release-manifest.json,site.tar

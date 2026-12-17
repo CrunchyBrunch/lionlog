@@ -192,7 +192,7 @@ jobs:
           fi
           gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}" > work/supported-pages/metadata/workflow-run.json
           gh api "repos/${{ github.repository }}/actions/runs/$CANDIDATE_RUN_ID" > work/supported-pages/metadata/candidate-run.json
-          gh api "repos/${{ github.repository }}/actions/artifacts/$CANDIDATE_ARTIFACT_ID" > work/supported-pages/metadata/candidate-artifact.json
+          node --experimental-strip-types scripts/read-github-artifact.ts metadata "$CANDIDATE_ARTIFACT_ID" work/supported-pages/metadata/candidate-artifact.json
           gh api "repos/${{ github.repository }}/actions/workflows/346680782/runs?head_sha=$EXPECTED_SOURCE_SHA&branch=main&event=push&status=success&per_page=10" \
             --jq '[.workflow_runs[] | select(.head_sha == env.EXPECTED_SOURCE_SHA and .run_attempt == 1 and .path == ".github/workflows/ci.yml")] | first' \
             > work/supported-pages/metadata/ci-run.json
@@ -220,14 +220,14 @@ jobs:
           ROLLBACK_RECEIPT_DIGEST: ${{ inputs.rollback_receipt_artifact_digest }}
         run: |
           set -euo pipefail
-          gh api "repos/${{ github.repository }}/actions/artifacts/$CANDIDATE_ARTIFACT_ID/zip" > work/supported-pages/candidate.zip
+          node --experimental-strip-types scripts/read-github-artifact.ts zip "$CANDIDATE_ARTIFACT_ID" work/supported-pages/candidate.zip
           test "sha256:$(sha256sum work/supported-pages/candidate.zip | cut -d' ' -f1)" = "$CANDIDATE_ARTIFACT_DIGEST"
           node --experimental-strip-types scripts/artifact-zip.ts --zip=work/supported-pages/candidate.zip --output=work/supported-pages/candidate --expected=release-manifest.json,site.tar
           if [[ "$OPERATION" == rollback ]]; then
-            gh api "repos/${{ github.repository }}/actions/artifacts/$ROLLBACK_RECEIPT_ID" > work/supported-pages/rollback-receipt-artifact.json
+            node --experimental-strip-types scripts/read-github-artifact.ts metadata "$ROLLBACK_RECEIPT_ID" work/supported-pages/rollback-receipt-artifact.json
             RECEIPT_RUN_ID="$(jq -er .workflow_run.id work/supported-pages/rollback-receipt-artifact.json)"
             gh api "repos/${{ github.repository }}/actions/runs/$RECEIPT_RUN_ID" > work/supported-pages/rollback-receipt-run.json
-            gh api "repos/${{ github.repository }}/actions/artifacts/$ROLLBACK_RECEIPT_ID/zip" > work/supported-pages/rollback-receipt.zip
+            node --experimental-strip-types scripts/read-github-artifact.ts zip "$ROLLBACK_RECEIPT_ID" work/supported-pages/rollback-receipt.zip
             test "sha256:$(sha256sum work/supported-pages/rollback-receipt.zip | cut -d' ' -f1)" = "$ROLLBACK_RECEIPT_DIGEST"
             node --experimental-strip-types scripts/artifact-zip.ts --zip=work/supported-pages/rollback-receipt.zip --output=work/supported-pages/rollback-receipt --expected=pages-receipt.json
           fi
@@ -282,13 +282,10 @@ jobs:
           PRODUCTION_REF: ${{ vars.LIONLOG_PRODUCTION_REF }}
         run: |
           set -euo pipefail
-          for attempt in 1 2 3 4 5; do
-            if gh api "repos/${{ github.repository }}/actions/artifacts/$STAGED_ID" > work/supported-pages/staged-metadata.json; then break; fi
-            sleep 2
-          done
+          node --experimental-strip-types scripts/read-github-artifact.ts metadata "$STAGED_ID" work/supported-pages/staged-metadata.json
           test "$(jq -er .name work/supported-pages/staged-metadata.json)" = "$STAGED_NAME"
           test "$(jq -er .workflow_run.id work/supported-pages/staged-metadata.json)" = "${{ github.run_id }}"
-          gh api "repos/${{ github.repository }}/actions/artifacts/$STAGED_ID/zip" > work/supported-pages/staged.zip
+          node --experimental-strip-types scripts/read-github-artifact.ts zip "$STAGED_ID" work/supported-pages/staged.zip
           STAGED_DIGEST="sha256:$(sha256sum work/supported-pages/staged.zip | cut -d' ' -f1)"
           test "$STAGED_DIGEST" = "$(jq -er .digest work/supported-pages/staged-metadata.json)"
           node --experimental-strip-types scripts/artifact-zip.ts --zip=work/supported-pages/staged.zip --output=work/supported-pages/staged-wrapper --expected=artifact.tar
@@ -369,7 +366,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p work/supported-pages-final
-          gh api "repos/${{ github.repository }}/actions/artifacts/$SUMMARY_ID/zip" > work/supported-pages-final/summary.zip
+          node --experimental-strip-types scripts/read-github-artifact.ts zip "$SUMMARY_ID" work/supported-pages-final/summary.zip
           node --experimental-strip-types scripts/artifact-digest.ts --expected="$SUMMARY_DIGEST" --file=work/supported-pages-final/summary.zip > /dev/null
           node --experimental-strip-types scripts/artifact-zip.ts --zip=work/supported-pages-final/summary.zip \
             --output=work/supported-pages-final/summary --expected=preapproval.json
@@ -400,13 +397,13 @@ jobs:
           fi
           gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}" > work/supported-pages-final/workflow-run.json
           gh api "repos/${{ github.repository }}/actions/runs/$CANDIDATE_RUN_ID" > work/supported-pages-final/candidate-run.json
-          gh api "repos/${{ github.repository }}/actions/artifacts/$CANDIDATE_ARTIFACT_ID" > work/supported-pages-final/candidate-artifact.json
+          node --experimental-strip-types scripts/read-github-artifact.ts metadata "$CANDIDATE_ARTIFACT_ID" work/supported-pages-final/candidate-artifact.json
           gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?per_page=100" --jq .artifacts > work/supported-pages-final/staged-artifacts.json
           gh api "repos/${{ github.repository }}/actions/runs/$CI_RUN_ID" > work/supported-pages-final/ci-run.json
           if [[ "$(jq -r .operation "$SUMMARY")" == rollback ]]; then
             RECEIPT_ARTIFACT_ID="$(jq -er .rollbackReceipt.artifactId "$SUMMARY")"
             RECEIPT_RUN_ID="$(jq -er .rollbackReceipt.runId "$SUMMARY")"
-            gh api "repos/${{ github.repository }}/actions/artifacts/$RECEIPT_ARTIFACT_ID" > work/supported-pages-final/rollback-receipt-artifact.json
+            node --experimental-strip-types scripts/read-github-artifact.ts metadata "$RECEIPT_ARTIFACT_ID" work/supported-pages-final/rollback-receipt-artifact.json
             gh api "repos/${{ github.repository }}/actions/runs/$RECEIPT_RUN_ID" > work/supported-pages-final/rollback-receipt-run.json
           else
             echo null > work/supported-pages-final/rollback-receipt-artifact.json
@@ -415,7 +412,7 @@ jobs:
           EXTRA_ARGS=()
           if [[ "$PUBLICATION_MODE" == automatic ]]; then
             EXTRA_ARGS+=("--production-ref=$PRODUCTION_REF" "--checkpoint-writer-id=$CHECKPOINT_WRITER_ID")
-            gh api "repos/${{ github.repository }}/actions/artifacts/$CANDIDATE_ARTIFACT_ID/zip" > work/supported-pages-final/candidate.zip
+            node --experimental-strip-types scripts/read-github-artifact.ts zip "$CANDIDATE_ARTIFACT_ID" work/supported-pages-final/candidate.zip
             node --experimental-strip-types scripts/artifact-digest.ts --expected="$CANDIDATE_ARTIFACT_DIGEST" --file=work/supported-pages-final/candidate.zip > /dev/null
             node --experimental-strip-types scripts/artifact-zip.ts --zip=work/supported-pages-final/candidate.zip \
               --output=work/supported-pages-final/candidate --expected=release-manifest.json,site.tar
@@ -505,10 +502,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p work/supported-pages-public
-          gh api "repos/${{ github.repository }}/actions/artifacts/$SUMMARY_ID/zip" > work/supported-pages-public/summary.zip
+          node --experimental-strip-types scripts/read-github-artifact.ts zip "$SUMMARY_ID" work/supported-pages-public/summary.zip
           node --experimental-strip-types scripts/artifact-digest.ts --expected="$SUMMARY_DIGEST" --file=work/supported-pages-public/summary.zip > /dev/null
           node --experimental-strip-types scripts/artifact-zip.ts --zip=work/supported-pages-public/summary.zip --output=work/supported-pages-public/summary --expected=preapproval.json
-          gh api "repos/${{ github.repository }}/actions/artifacts/$CANDIDATE_ARTIFACT_ID/zip" > work/supported-pages-public/candidate.zip
+          node --experimental-strip-types scripts/read-github-artifact.ts zip "$CANDIDATE_ARTIFACT_ID" work/supported-pages-public/candidate.zip
           test "sha256:$(sha256sum work/supported-pages-public/candidate.zip | cut -d' ' -f1)" = "$CANDIDATE_ARTIFACT_DIGEST"
           node --experimental-strip-types scripts/artifact-zip.ts --zip=work/supported-pages-public/candidate.zip --output=work/supported-pages-public/candidate --expected=release-manifest.json,site.tar
           node --experimental-strip-types scripts/select-browser-verification-context.ts \
