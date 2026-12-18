@@ -1,58 +1,58 @@
 {
   "manifestVersion": "lionlog.pages-release.v2",
-  "releaseId": "83f67af64196b44ca0d75a5308da3b86e4d2f146856f8f216502f29babd2905e",
+  "releaseId": "cba1ed288422c6c25c16e1fcd5328aa027cc761ac504ee1c718f624083806456",
   "releaseKind": "live",
-  "createdAt": "2026-12-16T10:39:05.783Z",
+  "createdAt": "2026-12-18T10:33:34.338Z",
   "repository": {
     "id": 1346360244,
     "name": "CrunchyBrunch/lionlog"
   },
   "source": {
-    "commitSha": "4d9f8b81934f84da278dadb84ad22e8cec5b2dd1",
+    "commitSha": "051a13650e313fd492c3fd1317f31f20ea0ec8aa",
     "workflowPath": ".github/workflows/build-live-menu-artifact.yml",
     "workflowId": 347085467,
-    "workflowRunId": 49773508982,
+    "workflowRunId": 50274766723,
     "workflowRunAttempt": 1
   },
   "target": {
     "origin": "https://crunchybrunch.github.io",
     "basePath": "/lionlog/"
   },
-  "shellRevision": "4d9f8b81934f84da278dadb84ad22e8cec5b2dd1",
+  "shellRevision": "051a13650e313fd492c3fd1317f31f20ea0ec8aa",
   "menu": {
-    "serviceDate": "2026-12-16",
+    "serviceDate": "2026-12-18",
     "catalogPath": "menu-data/v2/catalog.json",
-    "catalogSha256": "b3872cdf7dc8002174c764e5770d54f28ad9a096f8789021e374fbce73665bcd",
+    "catalogSha256": "798bf8bd99f07778cb1aeea7a154f8dac8d81b674399aa5e6c14728ccff90693",
     "catalogVersion": "lionlog.psu-catalog.v3",
     "snapshotSchemaVersion": "lionlog.psu-menu.v2",
     "parserVersion": "psu-html.v3",
-    "generatedAt": "2026-12-16T10:39:01.320Z",
-    "retrievalStartedAt": "2026-12-16T10:21:40.529Z",
-    "retrievalCompletedAt": "2026-12-16T10:38:58.480Z",
-    "earliestFreshUntil": "2026-12-17T04:22:48.169Z",
-    "earliestRetainUntil": "2026-12-18T10:22:48.169Z",
+    "generatedAt": "2026-12-18T10:33:27.456Z",
+    "retrievalStartedAt": "2026-12-18T10:22:18.809Z",
+    "retrievalCompletedAt": "2026-12-18T10:33:24.940Z",
+    "earliestFreshUntil": "2026-12-19T04:23:21.631Z",
+    "earliestRetainUntil": "2026-12-20T10:23:21.631Z",
     "coverage": "partial",
-    "sourceObservationCount": 897,
-    "publishedObservationCount": 895,
+    "sourceObservationCount": 573,
+    "publishedObservationCount": 571,
     "omissions": {
       "invalid-name": 2
     },
-    "snapshotCount": 16
+    "snapshotCount": 15
   },
   "recovery": {
-    "releaseId": "cb9caab785d56f321106cca1d8e0dccc0b2491c630892319aa053907d8ab1b5d",
-    "manifestSha256": "8c04d480170d833d0e20e7d5d7f63634582f892a629865a294f7695fd4258562",
-    "artifactId": 16986399552,
-    "artifactDigest": "sha256:f51cb03dde8748e13550a0d8ca6bc2214f8c329eb3877ecdbfdea8282e66c509"
+    "releaseId": "918999a37a6ea36ed31ce549912a85aa27a3786a1888ed48318d8090894a8463",
+    "manifestSha256": "a4c0e08f0558efc1973c397207c24ba75fb71696bf33b0a85e19f42af0d0a9c1",
+    "artifactId": 17217470100,
+    "artifactDigest": "sha256:849c201aef12292e45e2c980e41488579852d915df13f77433ebbe96d1bac1db"
   },
   "marker": {
     "path": "release.json",
-    "sha256": "a0d0f59881d692b35fb278a9f03f65c4f46840d8fccbe603f361dcaf24fcc2a9"
+    "sha256": "3a81aa44fdb9feb050eab332f2eafe14cccc9f4da9791cbf79d40880c4bf7167"
   },
   "site": {
     "tarFile": "site.tar",
-    "tarSha256": "8da3451884ccaf03f67a0d37fbc67ba55838e673dfc78190338831f3f24f6ae4",
-    "bytes": 5414912,
+    "tarSha256": "acfef4c930f5fd57bcf91d8cb7b2b9154cca045e01c952b44c0dbb508609f4ca",
+    "bytes": 4733440,
     "inventory": [
       {
         "path": ".nojekyll",
@@ -62,12 +62,22 @@
       {
         "path": "404.html",
         "bytes": 17720,
-        "sha256": "6813bf044a023b0c63a2a6bcee027068db2bba5bb3bf9a04a04590533d84f6e5"
+        "sha256": "16eecbd84cff568e53d2205e8b9ead64c153b024e6bad53fe914345b9635d2de"
       },
       {
         "path": "_headers",
         "bytes": 139,
         "sha256": "97dc561be4fadd4f976a5a77dfc409f3fe88598241bb21e1d9b89709723094be"
+      },
+      {
+        "path": "_next/static/26ce5878-be04-405c-bbcf-4e1fd57137e0/_buildManifest.js",
+        "bytes": 159,
+        "sha256": "47f02b34be6dc481257b6efce4c19e19111f37ef5c437f8ffed44f0da97fa9bb"
+      },
+      {
+        "path": "_next/static/26ce5878-be04-405c-bbcf-4e1fd57137e0/_ssgManifest.js",
+        "bytes": 76,
+        "sha256": "653f3e53e89b4f8548ff86c19e92bb3c6b84b6be7485a320b1e00893ed877479"
       },
       {
         "path": "_next/static/_vinext_fonts/rokkitt-6ef102eba4cb/rokkitt-1b67682b.woff2",
@@ -90,19 +100,19 @@
         "sha256": "2a1edf81f32a49b1eacafc3546b371bca024c82a9191836e274d90890212e9df"
       },
       {
-        "path": "_next/static/chunks/index-BK03vSQY.js",
+        "path": "_next/static/chunks/index-HypixRW-.js",
         "bytes": 109086,
-        "sha256": "d493259456a1b60bfc647cbccafcfe0caf290420d7f36155d652638dd68b90be"
+        "sha256": "334c4facb5a470d2405dee8b41168b43dd25828856f556beba542f4e1dcb1ac5"
       },
       {
-        "path": "_next/static/chunks/layout-segment-context-CbrGI1-G.js",
+        "path": "_next/static/chunks/layout-segment-context-YNqokSoQ.js",
         "bytes": 496,
-        "sha256": "f161962b444f3644057e77d7180344229ef487f0089ea58d63ab79657d159074"
+        "sha256": "57f431e66182c80f85c4742a79f85966abcadf7d73d83e5f0155fff64afa2b96"
       },
       {
-        "path": "_next/static/chunks/meal-builder-B_CDk36Z.js",
-        "bytes": 223201,
-        "sha256": "8b19d682f36f362fcc8afb9f9e0bb9d420a66683370fc70b087e06452e7246a0"
+        "path": "_next/static/chunks/meal-builder-2bGSI_mg.js",
+        "bytes": 241989,
+        "sha256": "9e481e75111e73cd9f597648002784020f1a313f016915aec26d29280a2df378"
       },
       {
         "path": "_next/static/chunks/pwa-register-DamRpdof.js",
@@ -115,24 +125,14 @@
         "sha256": "580ad8c58061a4dde99bde0a56905e382f0568516ee2f5b84dbfb52085709021"
       },
       {
-        "path": "_next/static/chunks/vinext-Bjg2U0hv.js",
+        "path": "_next/static/chunks/vinext-Cl64eFkh.js",
         "bytes": 110138,
-        "sha256": "948979634cba1c837069d75ccdce9d6a1b9b345a9245806d115fb9418ef8e558"
+        "sha256": "80741ca33903bf5117e0ae1bf8519fbd8267c3b18f526c61561573ee16444a32"
       },
       {
-        "path": "_next/static/css/index.Bdy-fR9o.css",
-        "bytes": 26000,
-        "sha256": "2587954b39a13bb8a960a7bb1224654f0338e65d828bb6e46c761cdcb3826fea"
-      },
-      {
-        "path": "_next/static/ec972570-6453-4b56-8f9b-0b4b51dbbd67/_buildManifest.js",
-        "bytes": 159,
-        "sha256": "47f02b34be6dc481257b6efce4c19e19111f37ef5c437f8ffed44f0da97fa9bb"
-      },
-      {
-        "path": "_next/static/ec972570-6453-4b56-8f9b-0b4b51dbbd67/_ssgManifest.js",
-        "bytes": 76,
-        "sha256": "653f3e53e89b4f8548ff86c19e92bb3c6b84b6be7485a320b1e00893ed877479"
+        "path": "_next/static/css/index.DKR533wS.css",
+        "bytes": 28749,
+        "sha256": "768f77ecf1a85d94a376905411a6b67d2475d2ada7f5af55434ca2e9f3489ab5"
       },
       {
         "path": "icons/apple-touch-icon.png",
@@ -151,13 +151,13 @@
       },
       {
         "path": "index.html",
-        "bytes": 20582,
-        "sha256": "ffecd7df985be3c9a3e9f8854ec61be878abf62c85d3633382f1670eddb8a89d"
+        "bytes": 20948,
+        "sha256": "73e95e9e2a41594dbf1a4e80c9c5437a16870ebf0418dfc8b30c52ca8130e6f7"
       },
       {
         "path": "index.rsc",
         "bytes": 6503,
-        "sha256": "dcd415268eda47d9af7756948a7246b90c833734294b3b2389870e8ff752c109"
+        "sha256": "e6fac78853c9ab3792d968253667bee45200e9f889cc33a0c2509271e60e63f6"
       },
       {
         "path": "manifest.webmanifest",
@@ -166,88 +166,83 @@
       },
       {
         "path": "menu-data/v2/catalog.json",
-        "bytes": 11131,
-        "sha256": "b3872cdf7dc8002174c764e5770d54f28ad9a096f8789021e374fbce73665bcd"
+        "bytes": 10465,
+        "sha256": "798bf8bd99f07778cb1aeea7a154f8dac8d81b674399aa5e6c14728ccff90693"
       },
       {
-        "path": "menu-data/v2/snapshots/2026-12-16/11/breakfast.json",
-        "bytes": 96056,
-        "sha256": "009cd7f2c031467249fbe46159e66c7832cde8a52d7ba330da89bb5dfd804254"
+        "path": "menu-data/v2/snapshots/2026-12-18/11/breakfast.json",
+        "bytes": 97143,
+        "sha256": "8aa3bcf68cac7aa2fab9d0b0f00be3ae8a126b186387c6414e445ef4001c31ad"
       },
       {
-        "path": "menu-data/v2/snapshots/2026-12-16/11/dinner.json",
-        "bytes": 207093,
-        "sha256": "db64be32170ebc60fa784399d1a43776aa062b0e32661111a961ceb8fda5d96f"
+        "path": "menu-data/v2/snapshots/2026-12-18/11/dinner.json",
+        "bytes": 115868,
+        "sha256": "c20e8903c0e74cd4c5bafed26c7417e03ab130cd05b00d081c5ef21792dcf08a"
       },
       {
-        "path": "menu-data/v2/snapshots/2026-12-16/11/late-night.json",
-        "bytes": 8403,
-        "sha256": "8e7e8e8f97669ad664700fe3f9e1233645ce2e698653054d6a9c670ed01e3449"
+        "path": "menu-data/v2/snapshots/2026-12-18/11/lunch.json",
+        "bytes": 146364,
+        "sha256": "549396a07c9dfc187417b8e4f951aa454c0f296d427d1b275ca6408f25da6360"
       },
       {
-        "path": "menu-data/v2/snapshots/2026-12-16/11/lunch.json",
-        "bytes": 248938,
-        "sha256": "ef1d63d2f1859417dde3f8722c438df2e103d74053ad51b52f3f79470fec39f1"
+        "path": "menu-data/v2/snapshots/2026-12-18/13/breakfast.json",
+        "bytes": 99363,
+        "sha256": "b16dacce6babcf3db80c22160d9212cf433623f3b7f5a9ba75464bc69bf1c3bd"
       },
       {
-        "path": "menu-data/v2/snapshots/2026-12-16/13/breakfast.json",
-        "bytes": 99789,
-        "sha256": "fde4dde09752d10d4f4175398ae5c80430861a722a8689d34da1654e2e5c3461"
+        "path": "menu-data/v2/snapshots/2026-12-18/13/dinner.json",
+        "bytes": 44511,
+        "sha256": "0858b595068d7b79ff2a0e6ebd8c0340d96e14099866d1bdc8fa9e2ae47b5dd0"
       },
       {
-        "path": "menu-data/v2/snapshots/2026-12-16/13/dinner.json",
-        "bytes": 134027,
-        "sha256": "68cf75e925caad1843e3381b7fcd5a4c6f26e7b7b509600f124d30326aed5535"
+        "path": "menu-data/v2/snapshots/2026-12-18/13/lunch.json",
+        "bytes": 73293,
+        "sha256": "4f278dd2a043c37ed5c1d1beabc8490b6fcadc61f0fe344f5cd9c1c96d167f07"
       },
       {
-        "path": "menu-data/v2/snapshots/2026-12-16/13/lunch.json",
-        "bytes": 165886,
-        "sha256": "2d0aca422dc2682ea2cb89abbd0bbd6c1e3c0b3b5c1db5fcc32098b06c06b8b0"
+        "path": "menu-data/v2/snapshots/2026-12-18/14/breakfast.json",
+        "bytes": 53711,
+        "sha256": "2a055179fd7eae3d196b3ddec3eb5b69bcee054aedce125636ea3e652b2d8ec2"
       },
       {
-        "path": "menu-data/v2/snapshots/2026-12-16/14/breakfast.json",
-        "bytes": 49804,
-        "sha256": "25298fd5bc566a9a6ffa2c7994015552d86cecb871306a2990b54f479d66e6f7"
+        "path": "menu-data/v2/snapshots/2026-12-18/14/dinner.json",
+        "bytes": 59819,
+        "sha256": "049e5a1631c63eaffc3d1f39ffa742a5f46d820cf5891394160d034302a6bcdb"
       },
       {
-        "path": "menu-data/v2/snapshots/2026-12-16/14/dinner.json",
-        "bytes": 148889,
-        "sha256": "926775f0850683dbb63f497877e58a102878a691d12039776ea8863465ebbec9"
+        "path": "menu-data/v2/snapshots/2026-12-18/14/lunch.json",
+        "bytes": 73581,
+        "sha256": "efcbb0408faf239d26efd7934529702c6d78efbe2143e20e33cf5080634e21d9"
       },
       {
-        "path": "menu-data/v2/snapshots/2026-12-16/14/lunch.json",
-        "bytes": 161325,
-        "sha256": "4f4fb2e245d874730fbc9ac1801410d17311311e9b8a739fba0d0ccb98c4756a"
+        "path": "menu-data/v2/snapshots/2026-12-18/16/breakfast.json",
+        "bytes": 58060,
+        "sha256": "71a55feb046507731a974d51b11fbd0d9fe705cfe9e77a1ada3dc0e74706a5eb"
       },
       {
-        "path": "menu-data/v2/snapshots/2026-12-16/16/breakfast.json",
-        "bytes": 58808,
-        "sha256": "469805bdab1f680ec715ddd54b0ad5271cd0d856ed3efa60ba40a9f22aa434f4"
+        "path": "menu-data/v2/snapshots/2026-12-18/16/dinner.json",
+        "bytes": 108854,
+        "sha256": "9a6aac3940c011c3ae1f1a2824ac2f35145318503ed0c523481e5ed938f1b948"
       },
       {
-        "path": "menu-data/v2/snapshots/2026-12-16/16/dinner.json",
-        "bytes": 103544,
-        "sha256": "97d1e36a3da118dccc7907673dc62a5b5ec4a8bd81696f960acb57a7cf6ec91d"
+        "path": "menu-data/v2/snapshots/2026-12-18/16/lunch.json",
+        "bytes": 119774,
+        "sha256": "536fb42cc5594ec2af803d6518604ed69ac29f881891b64ce861d083d800509a"
       },
       {
-        "path": "menu-data/v2/snapshots/2026-12-16/16/lunch.json",
-        "bytes": 124278,
-        "sha256": "eecdbf04f690f5d55f519ba11ba75ddcf2f3241197926abd9b187ae6722dfc54"
+        "path": "menu-data/v2/snapshots/2026-12-18/17/breakfast.json",
+        "bytes": 40575,
+        "sha256": "83ec612d21deb0392e90896404b9ee63369f29fff56fd1129d26534315977c26"
       },
       {
-        "path": "menu-data/v2/snapshots/2026-12-16/17/breakfast.json",
-        "bytes": 41001,
-        "sha256": "76ec4842da90d239e10f9d659ddf15320ed318f584ede51f0fec87a8af63c817"
+        "path": "menu-data/v2/snapshots/2026-12-18/17/dinner.json",
+        "bytes": 69105,
+        "sha256": "4774aee1af1db6f1724bdc98a66f9e7ad8732f25956f1e7a1f1ca027a7f95663"
       },
       {
-        "path": "menu-data/v2/snapshots/2026-12-16/17/dinner.json",
-        "bytes": 164289,
-        "sha256": "aa13b26948472a0e6778c1851826c8e62f193e242222bd864cacf40999c1f8ec"
-      },
-      {
-        "path": "menu-data/v2/snapshots/2026-12-16/17/lunch.json",
-        "bytes": 163796,
-        "sha256": "4836c8b1b811a99c6e7f659a9c5223e243815e47eeb7480825412092f4e5c3c5"
+        "path": "menu-data/v2/snapshots/2026-12-18/17/lunch.json",
+        "bytes": 113680,
+        "sha256": "2a5b4f365472d04bcc475db14f2b93b9052622e3bb9e6fa423a18c1d5a7b422d"
       },
       {
         "path": "og.png",
@@ -257,17 +252,17 @@
       {
         "path": "release.json",
         "bytes": 456,
-        "sha256": "a0d0f59881d692b35fb278a9f03f65c4f46840d8fccbe603f361dcaf24fcc2a9"
+        "sha256": "3a81aa44fdb9feb050eab332f2eafe14cccc9f4da9791cbf79d40880c4bf7167"
       },
       {
         "path": "sw.js",
         "bytes": 4796,
-        "sha256": "f30eaef204270139a9845fc5bb312553b6a99c8d78cc3560adb68af36b018ec2"
+        "sha256": "252dfe3a41733751f0449c385782e1fa267e963cffef76c8a01cff82816d6413"
       },
       {
         "path": "vinext-client-entry-manifest.json",
         "bytes": 73,
-        "sha256": "a2edb6119d69c524d509d670bb0e45f2314add628abac72cb629ec370a684203"
+        "sha256": "6fd7d7ff24e90ef825ef3f61c86c335c277e59672da39fd1a5a25b39da025822"
       }
     ]
   }
