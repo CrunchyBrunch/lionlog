@@ -102,7 +102,7 @@ export async function assertNoScheduledCandidateConflict(options: {
 
 async function completeRuns(api: Api, workflow: string, serviceDate: string, currentRunId: number): Promise<Run[]> {
   const workflowId = workflow === PRODUCER ? LIVE_CANDIDATE_WORKFLOW_ID : PROMOTION_WORKFLOW_ID;
-  const all: Array<{ run: Run; updatedMs: number | undefined }> = [];
+  const all: Array<{ run: Run; createdMs: number; updatedMs: number | undefined }> = [];
   const seen = new Set<number>();
   let lastCreatedMs = Number.POSITIVE_INFINITY;
   let expectedTotal: number | undefined;
@@ -131,21 +131,33 @@ async function completeRuns(api: Api, workflow: string, serviceDate: string, cur
       }
       if (createdMs > lastCreatedMs) throw new Error("Refresh run history ordering is incomplete.");
       lastCreatedMs = createdMs;
-      all.push({ run, updatedMs });
+      all.push({ run, createdMs, updatedMs });
     }
     if (all.length === expectedTotal) break;
   }
   if (expectedTotal === undefined || all.length !== expectedTotal) {
     throw new Error("Refresh run history exceeded the bounded enumeration window.");
   }
-  return all.filter(({ run, updatedMs }) => {
+  return all.filter(({ run, createdMs, updatedMs }) => {
     if (run.id === currentRunId) return false;
-    // A completed run can be excluded only when its terminal update proves the entire activity interval is older.
-    if (run.status !== "completed" || updatedMs === undefined) return true;
-    const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(updatedMs));
-    const field = (name: string) => parts.find((part) => part.type === name)?.value ?? "";
-    return `${field("year")}-${field("month")}-${field("day")}` >= serviceDate;
+    if (run.status !== "completed") return true;
+    // GitHub cancels any run that reaches its documented 35-day lifetime, so a completed run created
+    // before that bound (plus a day of margin) cannot have been active on the service day, even when
+    // GitHub later rewrites updated_at during retention housekeeping.
+    if (newYorkDate(createdMs + MAX_RUN_LIFETIME_MS) < serviceDate) return false;
+    // Otherwise a completed run can be excluded only when its terminal update proves the entire activity interval is older.
+    if (updatedMs === undefined) return true;
+    return newYorkDate(updatedMs) >= serviceDate;
   }).map(({ run }) => run);
+}
+
+/** GitHub's 35-day workflow-run limit, which includes waiting and approval time, plus one day of margin. */
+const MAX_RUN_LIFETIME_MS = 36 * 24 * 60 * 60 * 1_000;
+
+function newYorkDate(epochMs: number): string {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(epochMs));
+  const field = (name: string) => parts.find((part) => part.type === name)?.value ?? "";
+  return `${field("year")}-${field("month")}-${field("day")}`;
 }
 
 function runTime(value: unknown, field: string): number {
