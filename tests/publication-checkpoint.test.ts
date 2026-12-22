@@ -15,6 +15,7 @@ import {
   assertReviewedEmptyPagesStatusBoundary,
 } from "../scripts/publication-checkpoint.ts";
 import { createFlatReceipt, isReviewedIncidentPredecessor, verifyFinalState, type Incident, type PriorAttemptEvidence } from "../scripts/supported-pages-control.ts";
+import { expectedPublicPublication, validateReceiptlessIncident, type ReceiptlessIncident } from "../scripts/receiptless-publication.ts";
 import { assertStagingFailure } from "../scripts/staging-failure.ts";
 import { collectPagesAttemptHistory } from "../scripts/collect-pages-attempt-history.ts";
 import { advanceRefreshCheckpoint, assertTrustedWriterEnvironment } from "../scripts/advance-refresh-checkpoint.ts";
@@ -843,6 +844,62 @@ for (const standingPolicy of [BOUNDED_NAME_OMISSION_POLICY, PERCENT_NAME_OMISSIO
 }
 
 
+function receiptlessRecord(workflowSha: string, manifestSha256: string): ReceiptlessIncident {
+  const real = incidentHistory.incidents.find(record => record.outcome === "resolved-published-without-receipt") as unknown as ReceiptlessIncident;
+  return { ...structuredClone(real), runId: 12, workflowSha, checkedAt: "2026-12-02T12:00:00.000Z",
+    collectorEvidence: { ...real.collectorEvidence, headBranch: "lionlog-production",
+      jobs: real.collectorEvidence.jobs.map(job => ({ ...job, runId: 12, headSha: workflowSha,
+        steps: job.steps.map(step => ({ ...step, stepName: step.stepName.replace(String(real.runId), "12") })) })) },
+    publication: { ...real.publication, releaseId: "6".repeat(64), sourceSha: workflowSha, manifestSha256,
+      candidateRunId: 11, checkpointRunId: 10, checkpointReleaseId: releaseId } };
+}
+
+function receiptlessApi(record: ReceiptlessIncident): typeof fetch {
+  const evidence = record.collectorEvidence;
+  const run = { id: record.runId, workflow_id: evidence.workflowId, run_attempt: 1, event: evidence.event, path: evidence.workflowPath,
+    head_sha: record.workflowSha, head_branch: evidence.headBranch, status: evidence.status, conclusion: evidence.conclusion };
+  const jobs = evidence.jobs.map(job => ({ id: job.jobId, name: job.jobName, run_id: job.runId, run_attempt: job.runAttempt,
+    head_sha: job.headSha, status: job.jobStatus, conclusion: job.jobConclusion,
+    steps: job.steps.map(step => ({ number: step.stepNumber, name: step.stepName, status: step.stepStatus, conclusion: step.stepConclusion })) }));
+  return async input => {
+    const path = new URL(String(input)).pathname;
+    if (path.endsWith("/runs")) return json({ total_count: 1, workflow_runs: [run] });
+    if (path.endsWith("/12/attempts/1")) return json(run);
+    if (path.endsWith("/12/attempts/1/jobs")) return json({ total_count: jobs.length, jobs });
+    if (path.endsWith("/12/artifacts")) return json({ total_count: 0, artifacts: [] });
+    throw new Error(path);
+  };
+}
+
+test("the reviewed December 22 record is exact and applies to one checkpoint only", () => {
+  const now = new Date("2026-12-23T10:17:00.000Z");
+  const real = incidentHistory.incidents.find(record => record.outcome === "resolved-published-without-receipt") as unknown as ReceiptlessIncident;
+  assert.equal(validateReceiptlessIncident(real, now).runId, 51_033_380_150);
+  const checkpoint = { boundary: { runId: real.publication.checkpointRunId, runAttempt: 1, workflowSha: sha },
+    publication: { releaseId: real.publication.checkpointReleaseId, sourceSha: sha, manifestSha256: "1".repeat(64),
+      candidateArtifactId: 1, candidateArtifactDigest: digest, receiptArtifactId: 2, receiptArtifactDigest: digest, receiptSha256: "2".repeat(64) } };
+  assert.equal(expectedPublicPublication(checkpoint, incidentHistory, now).releaseId, real.publication.releaseId);
+  const later = { ...checkpoint, boundary: { ...checkpoint.boundary, runId: checkpoint.boundary.runId + 1 } };
+  assert.equal(expectedPublicPublication(later, incidentHistory, now).releaseId, real.publication.checkpointReleaseId);
+  assert.throws(() => expectedPublicPublication(checkpoint, { incidents: [real, { ...real, runId: real.runId + 1 }] }, now), /one checkpoint/);
+  const step = (job: number, name: string, stepConclusion: string) => {
+    const changed = structuredClone(real);
+    changed.collectorEvidence.jobs[job].steps.find(item => item.stepName === name)!.stepConclusion = stepConclusion;
+    return changed;
+  };
+  for (const wrong of [
+    { ...real, runAttempt: 2 }, { ...real, extra: true }, { ...real, checkedAt: "2027-01-01T00:00:00.000Z" }, { ...real, note: "short" },
+    { ...real, publication: { ...real.publication, releaseId: real.publication.checkpointReleaseId } },
+    { ...real, publication: { ...real.publication, sourceSha: "b".repeat(40) } },
+    { ...real, publication: { ...real.publication, candidateRunId: real.runId + 1 } },
+    { ...real, collectorEvidence: { ...real.collectorEvidence, headBranch: "main" } },
+    { ...real, collectorEvidence: { ...real.collectorEvidence, conclusion: "success" } },
+    { ...real, collectorEvidence: { ...real.collectorEvidence, jobs: real.collectorEvidence.jobs.slice(0, 2) } },
+    step(1, "Deploy with official Pages action", "failure"), step(1, "Record official submission boundary", "skipped"),
+    step(2, "Verify public inventory and mobile PWA behavior", "failure"), step(2, "Retain flat receipt", "success"),
+  ]) assert.throws(() => validateReceiptlessIncident(wrong, now), /record is invalid/);
+});
+
 function failedReadback() {
   const branch = "lionlog-production";
   const run = { id: 12, workflow_id: 347_992_874, run_attempt: 1, event: "workflow_dispatch",
@@ -978,6 +1035,54 @@ async function verifyBoundedCheckpoint(standingPolicy: typeof BOUNDED_NAME_OMISS
   });
   await assert.rejects(migration(false), /known-good publication/);
   assert.equal((await migration(true)).checkpoint.boundary.runId, 25);
+
+  // December 22: the deployment succeeded, but verification stopped before it retained a receipt.
+  // One reviewed record moves the expected public release for that exact checkpoint only.
+  const lost = publicationFixture({ runId: 12, releaseIdValue: "6".repeat(64), sourceShaValue: sha, standingPolicy });
+  const lostRecord = receiptlessRecord(sha, createHash("sha256").update(lost.manifestBytes).digest("hex"));
+  const lostHistory = { ...incidents, incidents: [lostRecord] as Incident[] };
+  const publication = expectedPublicPublication(checkpoint, lostHistory, gate.now);
+  assert.deepEqual(publication.incident, { runId: 12, runAttempt: 1 });
+  const lostApi = receiptlessApi(lostRecord);
+  const collectLost = (history: unknown, fetchImpl = lostApi) =>
+    collectPagesAttemptHistory({ ...readbackOptions, incidentHistory: history, now: gate.now, fetchImpl });
+  const [lostPrior] = await collectLost(lostHistory);
+  assert.equal(lostPrior.receipt, null);
+  await assert.rejects(collectLost(incidents), /contradictory job outcomes/);
+  await assert.rejects(collectLost(lostHistory, receiptlessApi({ ...lostRecord, collectorEvidence: {
+    ...lostRecord.collectorEvidence, conclusion: "cancelled" } })), /exact contract/);
+  const observeLost = (selected?: typeof publication, publicFetch = lost.fetchImpl) => observeCheckpointPublicProof({ checkpoint,
+    publication: selected, manifestBytes: lost.manifestBytes, token: "fixture", authorizedWriterId: 123,
+    fetchImpl: (input, init) => String(input).startsWith("https://crunchybrunch.github.io/") ? publicFetch(input, init) : stateApi(input, init) });
+  const lostProof = await observeLost(publication);
+  await assert.rejects(observeLost(), /bound digest/);
+  await assert.rejects(observeLost(publication, predecessor.fetchImpl), /public marker drifted/);
+  const lostGate = { ...laterGate, incidents: lostHistory, checkpointPublicProof: lostProof,
+    summary: { ...laterGate.summary, authorization: { ...summary.authorization, predecessorReleaseId: "6".repeat(64) } },
+    state: { ...laterGate.state, priorAttempts: [lostPrior], publicPredecessor: { state: "present" as const, releaseId: "6".repeat(64) } } };
+  assert.equal(verifyFinalState(lostGate).release.id, manifest.releaseId);
+  assert.throws(() => verifyFinalState({ ...lostGate, incidents }), /predecessor drifted/);
+  assert.throws(() => verifyFinalState({ ...lostGate, checkpointPublicProof }), /fresh, bound public inventory proof/);
+  assert.throws(() => verifyFinalState({ ...lostGate, state: { ...lostGate.state, priorAttempts: [] } }), /absent from complete prior history/);
+  assert.throws(() => verifyFinalState({ ...lostGate, state: { ...lostGate.state, priorAttempts: [
+    { ...lostPrior, receipt: { artifactId: 1, artifactDigest: digest, artifactExpiresAt: expires, content: {} } }] } }), /unknown or unresolved/);
+  assert.throws(() => verifyFinalState({ ...lostGate,
+    summary: laterGate.summary, state: { ...lostGate.state, publicPredecessor: finalState.publicPredecessor } }), /predecessor drifted/,
+  "the older checkpoint release is no longer acceptable while the record applies");
+  // The next known-good run advances the checkpoint over the incident. The incident can never be the boundary.
+  const advance = (ids: number[]) => preparePublicationCheckpoint({
+    ...readbackOptions, incidentHistory: lostHistory, now: gate.now, previous: validated(), authorizedWriterId: 123,
+    expectedParentSha: state.commitSha, manifestBytes: next.manifestBytes, fetchImpl: async (input, init) => {
+      const url = String(input);
+      if (url.includes("/actions/workflows/347992874/runs?")) {
+        return json({ total_count: ids.length, workflow_runs: ids.map(id => ({ id, run_attempt: 1 })) });
+      }
+      return url.includes("/runs/12/") ? lostApi(input, init) : next.fetchImpl(input, init);
+    } });
+  await assert.rejects(advance([12, 10]), /known-good publication/);
+  const advanced = await advance([25, 12, 10]);
+  assert.equal(advanced.checkpoint.boundary.runId, 25);
+  assert.equal(expectedPublicPublication(advanced.checkpoint, lostHistory, gate.now).incident, null);
 
   // The December 2 workflow's checkpoint-bounded history omitted the reviewed October
   // incident and the October 30 known-good boundary. Replay that ordering with a signed-state fixture.

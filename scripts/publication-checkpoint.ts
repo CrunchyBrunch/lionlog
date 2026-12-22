@@ -126,6 +126,8 @@ export interface PublicationCheckpoint {
 const checkpointBrand: unique symbol = Symbol("verified publication checkpoint");
 export type VerifiedPublicationCheckpoint = PublicationCheckpoint & { readonly [checkpointBrand]: string };
 
+type PublicIdentity = Pick<PublicationCheckpoint["publication"], "releaseId" | "sourceSha" | "manifestSha256">;
+
 const publicProofBrand: unique symbol = Symbol("verified checkpoint public inventory");
 const issuedPublicProofs = new WeakSet<object>();
 const PUBLIC_PROOF_FRESHNESS_MS = 120_000;
@@ -137,14 +139,15 @@ export interface CheckpointPublicProof {
   readonly [publicProofBrand]: true;
 }
 
-export function assertCheckpointPublicProof(checkpoint: VerifiedPublicationCheckpoint, value: unknown): asserts value is CheckpointPublicProof {
+export function assertCheckpointPublicProof(checkpoint: VerifiedPublicationCheckpoint, value: unknown,
+  publication: PublicIdentity = checkpoint.publication): asserts value is CheckpointPublicProof {
   assertVerifiedPublicationCheckpoint(checkpoint);
   const proof = value as CheckpointPublicProof;
   const checkedAtMs = Date.now();
   if (!proof || !issuedPublicProofs.has(proof) || !Object.isFrozen(proof)
     || proof.stateCommitSha !== checkpoint[checkpointBrand]
-    || proof.releaseId !== checkpoint.publication.releaseId
-    || proof.manifestSha256 !== checkpoint.publication.manifestSha256
+    || proof.releaseId !== publication.releaseId
+    || proof.manifestSha256 !== publication.manifestSha256
     || !Number.isFinite(proof.observedAtMs) || proof.observedAtMs > checkedAtMs
     || checkedAtMs - proof.observedAtMs > PUBLIC_PROOF_FRESHNESS_MS) {
     throw new Error("Checkpoint requires a fresh, bound public inventory proof.");
@@ -153,6 +156,8 @@ export function assertCheckpointPublicProof(checkpoint: VerifiedPublicationCheck
 
 export async function observeCheckpointPublicProof(options: {
   checkpoint: VerifiedPublicationCheckpoint;
+  /** A reviewed receiptless publication bound to this checkpoint; the checkpoint's own release otherwise. */
+  publication?: PublicIdentity;
   manifestBytes: Buffer;
   token: string;
   authorizedWriterId: number;
@@ -167,7 +172,8 @@ export async function observeCheckpointPublicProof(options: {
     || JSON.stringify(current.checkpoint) !== JSON.stringify(options.checkpoint)) {
     throw new Error("Checkpoint state commit drifted before public inventory verification.");
   }
-  await verifyCheckpointPublic(current.checkpoint, options.manifestBytes, fetchImpl);
+  const publication = options.publication ?? current.checkpoint.publication;
+  await verifyCheckpointPublic(publication, options.manifestBytes, fetchImpl);
   const after = await loadPublicationCheckpoint({ token: options.token,
     authorizedWriterId: options.authorizedWriterId, fetchImpl });
   if (after.commitSha !== current.commitSha
@@ -180,8 +186,8 @@ export async function observeCheckpointPublicProof(options: {
     throw new Error("Checkpoint public inventory proof expired during observation.");
   }
   const proof = { stateCommitSha: current.commitSha,
-    releaseId: current.checkpoint.publication.releaseId,
-    manifestSha256: current.checkpoint.publication.manifestSha256,
+    releaseId: publication.releaseId,
+    manifestSha256: publication.manifestSha256,
     observedAtMs } as CheckpointPublicProof;
   Object.freeze(proof);
   issuedPublicProofs.add(proof);
@@ -354,7 +360,7 @@ export async function loadPublicationCheckpoint(options: {
   const manifestBytes = byPath.has("manifest.json")
     ? await readCommittedFile(fetchImpl, options.token, commitSha, "manifest.json", String(byPath.get("manifest.json")!.sha), CHECKPOINT_MANIFEST_MAX_BYTES)
     : undefined;
-  const manifest = manifestBytes && assertCheckpointManifestBytes(checkpoint, manifestBytes);
+  const manifest = manifestBytes && assertCheckpointManifestBytes(checkpoint.publication, manifestBytes);
   const receipt = validateKnownGoodReceipt(JSON.parse(receiptBytes.toString("utf8")));
   if (manifest) assertStandingReceiptMatchesManifest(receipt, manifest);
   else if (isBoundedNameOmissionPolicy(receipt.standingPolicy)) {
@@ -711,13 +717,13 @@ export async function preparePublicationCheckpoint(options: {
   validatePublicationCheckpoint({ checkpoint: structuredClone(checkpoint), receiptBytes,
     state: { commitSha: options.expectedParentSha, parentSha: options.expectedParentSha,
       writerId: options.authorizedWriterId, verified: true }, authorizedWriterId: options.authorizedWriterId });
-  await verifyCheckpointPublic(checkpoint, options.manifestBytes, fetchImpl);
+  await verifyCheckpointPublic(checkpoint.publication, options.manifestBytes, fetchImpl);
   assertReviewedEmptyPagesStatusBoundary(attempts, checkpoint);
   return { checkpoint, receiptBytes };
 }
 
-async function verifyCheckpointPublic(checkpoint: PublicationCheckpoint, manifestBytes: Buffer, fetchImpl: typeof fetch): Promise<void> {
-  const manifest = assertCheckpointManifestBytes(checkpoint, manifestBytes);
+async function verifyCheckpointPublic(publication: PublicIdentity, manifestBytes: Buffer, fetchImpl: typeof fetch): Promise<void> {
+  const manifest = assertCheckpointManifestBytes(publication, manifestBytes);
   const before = await observePublicRelease(fetchImpl);
   if (before.state !== "present" || before.releaseId !== manifest.releaseId) {
     throw new Error("Checkpoint public marker drifted before inventory verification.");
@@ -729,17 +735,17 @@ async function verifyCheckpointPublic(checkpoint: PublicationCheckpoint, manifes
   }
 }
 
-function assertCheckpointManifestBytes(checkpoint: PublicationCheckpoint, manifestBytes: Buffer) {
+function assertCheckpointManifestBytes(publication: PublicIdentity, manifestBytes: Buffer) {
   if (!Buffer.isBuffer(manifestBytes) || manifestBytes.length === 0 || manifestBytes.length > CHECKPOINT_MANIFEST_MAX_BYTES
-    || createHash("sha256").update(manifestBytes).digest("hex") !== checkpoint.publication.manifestSha256) {
+    || createHash("sha256").update(manifestBytes).digest("hex") !== publication.manifestSha256) {
     throw new Error("Checkpoint manifest bytes differ from the bound digest.");
   }
   let value: unknown;
   try { value = JSON.parse(manifestBytes.toString("utf8")); }
   catch { throw new Error("Checkpoint public manifest JSON is invalid."); }
   const manifest = validatePublicationReleaseManifest(value);
-  if (manifest.releaseId !== checkpoint.publication.releaseId
-    || manifest.source.commitSha !== checkpoint.publication.sourceSha) {
+  if (manifest.releaseId !== publication.releaseId
+    || manifest.source.commitSha !== publication.sourceSha) {
     throw new Error("Checkpoint manifest release or source differs from the receipt.");
   }
   return manifest;

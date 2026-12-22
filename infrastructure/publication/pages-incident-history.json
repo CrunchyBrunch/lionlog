@@ -1305,6 +1305,108 @@
         "decidedAt": "2026-10-29T00:36:07.000Z"
       },
       "note": "The official Pages action succeeded but browser verification failed; the retained flat receipt remains knownGood=false, unresolved=true, browserVerified=false. This factual historical record neither establishes known-good status nor authorizes a new release."
+    },
+    {
+      "runId": 51033380150,
+      "runAttempt": 1,
+      "workflowSha": "051a13650e313fd492c3fd1317f31f20ea0ec8aa",
+      "outcome": "resolved-published-without-receipt",
+      "collectorEvidence": {
+        "workflowId": 347992874,
+        "workflowPath": ".github/workflows/deploy-github-pages.yml",
+        "event": "workflow_dispatch",
+        "headBranch": "production/daily-menus",
+        "status": "completed",
+        "conclusion": "failure",
+        "jobs": [
+          {
+            "jobId": 157562874141,
+            "runId": 51033380150,
+            "runAttempt": 1,
+            "headSha": "051a13650e313fd492c3fd1317f31f20ea0ec8aa",
+            "jobName": "validate-and-stage",
+            "jobStatus": "completed",
+            "jobConclusion": "success",
+            "steps": [
+              { "stepNumber": 1, "stepName": "Set up job", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 2, "stepName": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 3, "stepName": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 4, "stepName": "Run npm ci --ignore-scripts --omit=dev", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 5, "stepName": "Validate immutable input shapes", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 6, "stepName": "Run echo \"staged=lionlog-pages-51033380150-1\" >> \"$GITHUB_OUTPUT\"", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 7, "stepName": "Read exact GitHub provenance", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 8, "stepName": "Bind the exact public predecessor before approval", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 9, "stepName": "Download exact retained inputs", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 10, "stepName": "Validate candidate and extract exact site bytes", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 11, "stepName": "Stage exact bytes with official Pages artifact action", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 12, "stepName": "Re-download and verify staged bytes", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 13, "stepName": "Retain compact preapproval evidence", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 14, "stepName": "Normalize retained preapproval wrapper digest", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 15, "stepName": "Publish release authorization summary", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 29, "stepName": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 30, "stepName": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 31, "stepName": "Complete job", "stepStatus": "completed", "stepConclusion": "success" }
+            ]
+          },
+          {
+            "jobId": 157563097192,
+            "runId": 51033380150,
+            "runAttempt": 1,
+            "headSha": "051a13650e313fd492c3fd1317f31f20ea0ec8aa",
+            "jobName": "deploy",
+            "jobStatus": "completed",
+            "jobConclusion": "success",
+            "steps": [
+              { "stepNumber": 1, "stepName": "Set up job", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 2, "stepName": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 3, "stepName": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 4, "stepName": "Run npm ci --ignore-scripts --omit=dev", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 5, "stepName": "Download exact preapproval summary", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 6, "stepName": "Recheck all authority immediately before submission", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 7, "stepName": "Record official submission boundary", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 8, "stepName": "Deploy with official Pages action", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 15, "stepName": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 16, "stepName": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 17, "stepName": "Complete job", "stepStatus": "completed", "stepConclusion": "success" }
+            ]
+          },
+          {
+            "jobId": 157563515372,
+            "runId": 51033380150,
+            "runAttempt": 1,
+            "headSha": "051a13650e313fd492c3fd1317f31f20ea0ec8aa",
+            "jobName": "verify-public",
+            "jobStatus": "completed",
+            "jobConclusion": "failure",
+            "steps": [
+              { "stepNumber": 1, "stepName": "Set up job", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 2, "stepName": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 3, "stepName": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 4, "stepName": "Run npm ci --ignore-scripts --omit=dev", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 5, "stepName": "Recover exact summary and manifest", "stepStatus": "completed", "stepConclusion": "failure" },
+              { "stepNumber": 6, "stepName": "Verify public inventory and mobile PWA behavior", "stepStatus": "completed", "stepConclusion": "skipped" },
+              { "stepNumber": 7, "stepName": "Create one flat retained receipt", "stepStatus": "completed", "stepConclusion": "failure" },
+              { "stepNumber": 8, "stepName": "Retain flat receipt", "stepStatus": "completed", "stepConclusion": "failure" },
+              { "stepNumber": 9, "stepName": "Require fully verified known-good result", "stepStatus": "completed", "stepConclusion": "failure" },
+              { "stepNumber": 17, "stepName": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020", "stepStatus": "completed", "stepConclusion": "skipped" },
+              { "stepNumber": 18, "stepName": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "stepStatus": "completed", "stepConclusion": "success" },
+              { "stepNumber": 19, "stepName": "Complete job", "stepStatus": "completed", "stepConclusion": "success" }
+            ]
+          }
+        ]
+      },
+      "publication": {
+        "releaseId": "a15454e98badd56d410abaf42020a4e5433d4a9e7a5f01b00c49a8def024d5be",
+        "sourceSha": "051a13650e313fd492c3fd1317f31f20ea0ec8aa",
+        "manifestSha256": "c77646bb621a6bbb30282a2eefce048d889d8a1b7bdb617bedca927386bea089",
+        "candidateRunId": 51032405766,
+        "candidateArtifactId": 17535013175,
+        "candidateArtifactDigest": "sha256:8fdfd20b4c2f2999c793cc68b76104b7f18accb328717a661691c35a53686b1b",
+        "checkpointRunId": 50779738508,
+        "checkpointReleaseId": "a99d90a03bb8c573f4365085bc9cfcac29e7258757058153f9519cebb08880b5"
+      },
+      "checkedAt": "2026-12-22T14:40:00.000Z",
+      "note": "All 15 menus were recognized as empty during winter break. The official deployment succeeded, then the verifier rejected a release without dishes before it wrote a receipt. The exact retained candidate matched all 42 public files, and the closed-day browser check passed online and offline. The signed checkpoint still names the prior release."
     }
   ]
 }

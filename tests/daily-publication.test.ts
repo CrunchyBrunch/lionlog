@@ -1,3 +1,4 @@
+import incidentHistory from "../infrastructure/publication/pages-incident-history.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -9,6 +10,8 @@ import { loadPublicationCheckpoint } from "../scripts/publication-checkpoint.ts"
 import { computePublicationReleaseId } from "../scripts/create-publication-bundle.ts";
 import { LIVE_CANDIDATE_WORKFLOW_ID, PROMOTION_WORKFLOW_ID, PUBLICATION_RECEIPT_VERSION } from "../infrastructure/publication/release-contract.ts";
 
+const noIncidents = { historyVersion: "lionlog.pages-incident-history.v1", incidents: [] };
+
 const sha = "a".repeat(40);
 const config = { activation: "ENABLE_AUTOMATIC_LIONLOG_REFRESH",
   sourceAuthorization: "I_APPROVE_AUTOMATIC_PSU_REQUESTS", productionRef: "refs/heads/production",
@@ -16,7 +19,7 @@ const config = { activation: "ENABLE_AUTOMATIC_LIONLOG_REFRESH",
 const fixed = { token: "fixture-token", repository: "CrunchyBrunch/lionlog", event: "schedule",
   workflowRef: "CrunchyBrunch/lionlog/.github/workflows/daily-publication.yml@refs/heads/main",
   attempt: 1, schedulerRunId: 9, schedulerSha: "b".repeat(40), configuration: config,
-  standingPolicy: STANDING_PUBLICATION_POLICY, writerId: 42 };
+  standingPolicy: STANDING_PUBLICATION_POLICY, writerId: 42, incidentHistory: noIncidents };
 const scheduleRun = { id: 9, path: ".github/workflows/daily-publication.yml", event: "schedule",
   run_attempt: 1, head_branch: "main", head_sha: "b".repeat(40), status: "in_progress",
   created_at: "2026-10-19T09:17:00Z" };
@@ -142,6 +145,34 @@ test("a delayed first schedule uses its one recovery window only with empty auth
   existingProducer = true;
   await assert.rejects(runDailyPublication(options), /already consumed|uncertain/);
   assert.equal(dispatched.length, 0);
+});
+
+test("the reviewed December 22 release is the only accepted predecessor of its checkpoint", async () => {
+  const record = incidentHistory.incidents.find(item => item.outcome === "resolved-published-without-receipt")!.publication!;
+  const run = { ...scheduleRun, id: 10, created_at: "2026-12-23T10:17:00Z" };
+  let dispatches = 0;
+  const api: DailyApi = {
+    get: async (route) => {
+      if (route.endsWith("/runs/10")) return run;
+      if (route.includes("/actions/workflows/daily-publication.yml/runs?")) return { total_count: 1, workflow_runs: [run] };
+      if (route.includes("/runs?")) return { total_count: 0, workflow_runs: [] };
+      if (route.includes("/git/ref/")) return { ref: config.productionRef, object: { type: "commit", sha } };
+      return { id: 100, path: ".github/workflows/build-live-menu-artifact.yml", workflow_id: 347085467,
+        event: "workflow_dispatch", run_attempt: 1, head_sha: sha, head_branch: "production", status: "completed", conclusion: "failure" };
+    },
+    bytes: async () => Buffer.alloc(0), dispatch: async () => { dispatches += 1; return 100; },
+  };
+  const attempt = (releaseId: string, history: unknown = incidentHistory) => runDailyPublication({ ...fixed, schedulerRunId: 10, api,
+    now: new Date("2026-12-23T10:17:00Z"), incidentHistory: history,
+    loadCheckpoint: async () => ({ checkpoint: { boundary: { runId: record.checkpointRunId },
+      publication: { releaseId: record.checkpointReleaseId } } }) as unknown as Awaited<ReturnType<typeof loadPublicationCheckpoint>>,
+    observePublic: async () => ({ state: "present", releaseId }) });
+  await assert.rejects(attempt(record.releaseId, noIncidents), /Public predecessor differs/);
+  await assert.rejects(attempt(record.checkpointReleaseId), /Public predecessor differs/);
+  await assert.rejects(attempt("d".repeat(64)), /Public predecessor differs/);
+  assert.equal(dispatches, 0);
+  await assert.rejects(attempt(record.releaseId), /ended failure/);
+  assert.equal(dispatches, 1, "the reconciled predecessor reaches candidate retrieval");
 });
 
 test("missing bootstrap or public predecessor stops before any PSU candidate dispatch", async () => {

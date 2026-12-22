@@ -80,6 +80,10 @@ Legacy attempts `34609219734/1` and `34881025561/1` are reconciled from exact im
 
 The removed custom OIDC adapter, Pages POST/status polling, repository deployment ledgers, partial-coverage exception tokens, pre-submission exception tokens, and automatic recovery mode must not be reintroduced as a workaround. The current digest-bound canonical approval-expiry contract remains mandatory.
 
+### Published release without a receipt
+
+Run `51033380150/1` deployed the December 22 closed-day release, then verification stopped before it wrote a receipt. Its `resolved-published-without-receipt` record binds the exact run, jobs, steps, retained candidate, manifest and prior checkpoint. While that checkpoint is current, the expected public release is the recorded one. The final gate must still find the exact attempt in history and prove every public file against the recorded manifest. The incident can never become a checkpoint. After the next known-good publication advances the checkpoint, the record has no effect. Add a new record only through source review.
+
 ## Public acceptance and receipt
 
 After the official action succeeds, anonymous checks must establish:

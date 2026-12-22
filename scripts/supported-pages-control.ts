@@ -31,6 +31,7 @@ import type { PublishedPredecessorCheck } from "./published-final-predecessor.ts
 import { assertVerifiedPublicationCheckpoint, assertCheckpointPublicProof, loadPublicationCheckpoint, observeCheckpointPublicProof, type CheckpointPublicProof, type VerifiedPublicationCheckpoint } from "./publication-checkpoint.ts";
 import { branchFromProductionRef } from "./supported-pages-release.ts";
 import { parseArtifactZip } from "./artifact-zip.ts";
+import { expectedPublicPublication, matchesReceiptlessPublication, RECEIPTLESS_PUBLICATION, validateReceiptlessIncident, type ExpectedPublication, type ReceiptlessIncident } from "./receiptless-publication.ts";
 
 const SHA256 = /^[a-f0-9]{64}$/;
 const GIT_SHA = /^[a-f0-9]{40}$/;
@@ -73,7 +74,7 @@ export interface LegacyPreSubmissionIncident extends IncidentBase {
   };
 }
 
-export type Incident = UnknownPublicationIncident | LegacyPreSubmissionIncident | PublishedIncident;
+export type Incident = UnknownPublicationIncident | LegacyPreSubmissionIncident | PublishedIncident | ReceiptlessIncident;
 
 export interface FinalState {
   repository: { id: number; full_name: string };
@@ -252,9 +253,11 @@ export function verifyFinalState(options: {
   if (state.publicPredecessor.state === "present" && state.publicPredecessor.releaseId === summary.release.id) {
     throw new Error("The candidate release is already public; duplicate submission is forbidden.");
   }
+  const expectedPublic = options.checkpoint
+    ? expectedPublicPublication(options.checkpoint, options.incidents, options.now) : undefined;
   if (options.checkpoint && (
     state.publicPredecessor.state !== "present"
-    || state.publicPredecessor.releaseId !== options.checkpoint.publication.releaseId
+    || state.publicPredecessor.releaseId !== expectedPublic!.releaseId
     || summary.workflow.runId <= options.checkpoint.boundary.runId
     || state.priorAttempts.some((attempt) => attempt.runId <= options.checkpoint!.boundary.runId)
   )) throw new Error("Checkpoint boundary or public predecessor drifted before submission.");
@@ -309,7 +312,7 @@ export function verifyFinalState(options: {
       || (prior.headBranch !== "main" && prior.headBranch !== branch) || !positive(prior.runAttempt) || prior.status !== "completed"
       || !terminalConclusion(prior.conclusion) || prior.jobsComplete !== true
       || !isLegacyEvidenceContainer(prior.legacyEvidence)
-      || (prior.incidentEvidence !== null && !isIncidentCollectionEvidence(prior.incidentEvidence))
+      || (prior.incidentEvidence !== null && !isIncidentCollectionEvidence(prior.incidentEvidence, prior.headBranch))
     ) {
       throw new Error("Earlier Pages attempt history is incomplete or invalid.");
     }
@@ -322,7 +325,7 @@ export function verifyFinalState(options: {
     }
     if (isKnownGoodAttempt(prior) || isProvenPreSubmissionFailure(prior)) {
       if (prior.incidentEvidence !== null || prior.publishedResolution != null
-        || incident?.outcome === "resolved-published-browser-unverified") {
+        || incident?.outcome === "resolved-published-browser-unverified" || incident?.outcome === RECEIPTLESS_PUBLICATION) {
         throw new Error("Earlier Pages attempt carries unexpected incident evidence.");
       }
       continue;
@@ -333,6 +336,7 @@ export function verifyFinalState(options: {
       || !exactIncidentEvidence(prior.incidentEvidence, incident.collectorEvidence)
       || (incident.outcome === "resolved-legacy-pre-submission-failure" && !matchesLegacyPreSubmissionFailure(prior, incident))
       || (incident.outcome === "resolved-published-browser-unverified" && !matchesPublishedIncident(prior, incident))
+      || (incident.outcome === RECEIPTLESS_PUBLICATION && !matchesReceiptlessPublication(prior, incident))
       || (incident.outcome !== "resolved-published-browser-unverified" && prior.publishedResolution != null)
     ) {
       throw new Error(`Earlier Pages submission attempt ${prior.runId}/${prior.runAttempt} is unknown or unresolved.`);
@@ -356,7 +360,10 @@ export function verifyFinalState(options: {
   } else if (state.publishedPredecessorCheck != null) {
     throw new Error("Unexpected published predecessor proof.");
   }
-  if (options.checkpoint) assertCheckpointPublicProof(options.checkpoint, options.checkpointPublicProof);
+  if (expectedPublic?.incident && !priorKeys.has(`${expectedPublic.incident.runId}/${expectedPublic.incident.runAttempt}`)) {
+    throw new Error("Receiptless publication attempt is absent from complete prior history.");
+  }
+  if (options.checkpoint) assertCheckpointPublicProof(options.checkpoint, options.checkpointPublicProof, expectedPublic);
   return summary;
 }
 
@@ -395,6 +402,15 @@ function verifyPublishedPredecessorCheck(incident: PublishedIncident, state: Fin
 function validateIncident(incident: Incident, now: Date): void {
   if (incident?.outcome === "resolved-published-browser-unverified") {
     validatePublishedIncidentRecord(incident, now);
+    return;
+  }
+  if (incident?.outcome === RECEIPTLESS_PUBLICATION) {
+    validateReceiptlessIncident(incident, now);
+    if (!isIncidentCollectionEvidence(incident.collectorEvidence, incident.collectorEvidence.headBranch)
+      || incident.collectorEvidence.jobs.some((job) => job.runId !== incident.runId
+        || job.runAttempt !== incident.runAttempt || job.headSha !== incident.workflowSha)) {
+      throw new Error("Pages incident history contains an invalid or duplicate record.");
+    }
     return;
   }
   const commonValid = positive(incident?.runId) && positive(incident?.runAttempt) && GIT_SHA.test(incident?.workflowSha ?? "")
@@ -497,6 +513,7 @@ export function isReviewedIncidentPredecessor(attempt: PriorAttemptEvidence, inc
   if (incident.outcome === "resolved-unknown-no-publication") {
     return attempt.receipt === null && attempt.publishedResolution == null;
   }
+  if (incident.outcome === RECEIPTLESS_PUBLICATION) return matchesReceiptlessPublication(attempt, incident);
   return matchesPublishedIncident(attempt, incident);
 }
 
@@ -559,11 +576,11 @@ function canonicalize(value: unknown): unknown {
     .map(([key, entry]) => [key, canonicalize(entry)]));
 }
 
-function isIncidentCollectionEvidence(value: unknown): value is IncidentCollectionEvidence {
+function isIncidentCollectionEvidence(value: unknown, branch = "main"): value is IncidentCollectionEvidence {
   const evidence = value as IncidentCollectionEvidence;
   return hasExactKeys(value, ["conclusion", "event", "headBranch", "jobs", "status", "workflowId", "workflowPath"])
     && evidence.workflowId === PROMOTION_WORKFLOW_ID && evidence.workflowPath === WORKFLOW_PATH
-    && evidence.event === "workflow_dispatch" && evidence.headBranch === "main" && evidence.status === "completed"
+    && evidence.event === "workflow_dispatch" && evidence.headBranch === branch && evidence.status === "completed"
     && terminalConclusion(evidence.conclusion) && Array.isArray(evidence.jobs) && evidence.jobs.length > 0
     && unique(evidence.jobs.map((job) => job.jobId)) && unique(evidence.jobs.map((job) => job.jobName))
     && evidence.jobs.every(isIncidentJobEvidence);
@@ -685,17 +702,17 @@ function args(): Map<string, string> {
   }));
 }
 
-async function checkpointManifestBytes(checkpoint: VerifiedPublicationCheckpoint, token: string): Promise<Buffer> {
-  const artifactId = checkpoint.publication.candidateArtifactId;
+async function publicationManifestBytes(publication: ExpectedPublication, token: string): Promise<Buffer> {
+  const artifactId = publication.candidateArtifactId;
   const endpoint = `https://api.github.com/repos/${LIONLOG_REPOSITORY}/actions/artifacts/${artifactId}`;
   const headers = { authorization: `Bearer ${token}`, accept: "application/vnd.github+json" };
   const metadataResponse = await fetch(endpoint, { headers, redirect: "error", signal: AbortSignal.timeout(20_000) });
   if (!metadataResponse.ok) throw new Error("Checkpoint predecessor artifact metadata is unavailable.");
   const metadata = await metadataResponse.json() as { id?: number; digest?: string; expired?: boolean;
     workflow_run?: { id?: number; head_sha?: string } };
-  if (metadata.id !== artifactId || metadata.digest !== checkpoint.publication.candidateArtifactDigest
+  if (metadata.id !== artifactId || metadata.digest !== publication.candidateArtifactDigest
     || metadata.expired !== false || !positive(metadata.workflow_run?.id)
-    || metadata.workflow_run?.head_sha !== checkpoint.publication.sourceSha) {
+    || metadata.workflow_run?.head_sha !== publication.sourceSha) {
     throw new Error("Checkpoint predecessor artifact identity drifted.");
   }
   const response = await fetch(`${endpoint}/zip`, { headers, redirect: "follow", signal: AbortSignal.timeout(120_000) });
@@ -715,12 +732,12 @@ async function checkpointManifestBytes(checkpoint: VerifiedPublicationCheckpoint
     chunks.push(chunk);
   }
   const wrapper = Buffer.concat(chunks);
-  if (`sha256:${createHash("sha256").update(wrapper).digest("hex")}` !== checkpoint.publication.candidateArtifactDigest) {
+  if (`sha256:${createHash("sha256").update(wrapper).digest("hex")}` !== publication.candidateArtifactDigest) {
     throw new Error("Checkpoint predecessor artifact wrapper digest differs from the receipt.");
   }
   const entries = parseArtifactZip(wrapper, ["release-manifest.json", "site.tar"]);
   const manifest = entries.find((entry) => entry.path === "release-manifest.json")?.data;
-  if (!manifest || createHash("sha256").update(manifest).digest("hex") !== checkpoint.publication.manifestSha256) {
+  if (!manifest || createHash("sha256").update(manifest).digest("hex") !== publication.manifestSha256) {
     throw new Error("Checkpoint predecessor manifest digest differs from the receipt.");
   }
   return manifest;
@@ -740,16 +757,20 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     const loaded = productionRef ? await loadPublicationCheckpoint({
       token: process.env.GH_TOKEN ?? "", authorizedWriterId: writerId,
     }) : undefined;
-    const checkpointPublicProof = loaded ? await observeCheckpointPublicProof({
-      checkpoint: loaded.checkpoint,
-      manifestBytes: loaded.manifestBytes ?? await checkpointManifestBytes(loaded.checkpoint, process.env.GH_TOKEN ?? ""),
+    const incidents = JSON.parse(await readFile(required("--incidents"), "utf8"));
+    const now = new Date(values.get("--now") ?? Date.now());
+    const publication = loaded ? expectedPublicPublication(loaded.checkpoint, incidents, now) : undefined;
+    const checkpointPublicProof = loaded && publication ? await observeCheckpointPublicProof({
+      checkpoint: loaded.checkpoint, publication,
+      manifestBytes: (publication.incident ? undefined : loaded.manifestBytes)
+        ?? await publicationManifestBytes(publication, process.env.GH_TOKEN ?? ""),
       token: process.env.GH_TOKEN ?? "", authorizedWriterId: writerId,
     }) : undefined;
     const verified = verifyFinalState({
       summary: JSON.parse(await readFile(required("--summary"), "utf8")),
       state: JSON.parse(await readFile(required("--state"), "utf8")),
-      incidents: JSON.parse(await readFile(required("--incidents"), "utf8")),
-      now: new Date(values.get("--now") ?? Date.now()),
+      incidents,
+      now,
       productionRef,
       productionSha: values.get("--production-sha"),
       standingPolicy: productionRef ? required("--standing-policy") : undefined,
