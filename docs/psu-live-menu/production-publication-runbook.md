@@ -106,6 +106,14 @@ Rollback selects an exact retained candidate that a prior flat receipt binds to 
 
 First-release recovery is not automated. If the first supported release fails without a known-good rollback target, stop and prepare a separately reviewed, explicitly authorized response. Do not infer permission to deploy the legacy app-only recovery artifact.
 
+## Rolling out a reviewed revision
+
+1. Confirm that `main` is the independently reviewed tree and that its first push CI attempt passed. Confirm that no workflow run is active.
+2. Ask the owner before lifting the `update` rule of the `LionLog immutable production pin` ruleset. Keep its force-push and deletion rules active. Fast-forward `production/daily-menus` to the revision, then restore the full ruleset at once and read it back.
+3. Set `LIONLOG_PRODUCTION_SHA`, then `LIONLOG_DISPATCH_RECEIVER_SHA`, to the revision and read both back. Daily runs skip until the receiver value equals `main`.
+4. The owner sets `LIONLOG_MONITOR_RECEIVER_SHA` and `LIONLOG_MONITOR_PRODUCTION_SHA` in the Apps Script monitor.
+5. After the next scheduled run, check the public menus, the signed checkpoint and the monitor result.
+
 ## Prohibited shortcuts
 
 Do not select artifacts by mutable name or “latest,” rerun a workflow attempt, overwrite a staged artifact, deploy locally rebuilt bytes, waive a digest mismatch, extend freshness/retention, infer non-submission from missing local evidence, deploy a feature branch, couple ingestion to deployment, or trigger publication from CI, pull requests, pushes, or an app open. The reviewed daily scheduler may dispatch only the approved pinned workflows after owner activation. Do not publish raw PSU HTML, caches, credentials, correspondence, or personal information.

@@ -31,6 +31,7 @@ import type { PublishedPredecessorCheck } from "./published-final-predecessor.ts
 import { assertVerifiedPublicationCheckpoint, assertCheckpointPublicProof, loadPublicationCheckpoint, observeCheckpointPublicProof, type CheckpointPublicProof, type VerifiedPublicationCheckpoint } from "./publication-checkpoint.ts";
 import { branchFromProductionRef } from "./supported-pages-release.ts";
 import { parseArtifactZip } from "./artifact-zip.ts";
+import { readGitHubArtifact } from "./read-github-artifact.ts";
 import { expectedPublicPublication, matchesReceiptlessPublication, RECEIPTLESS_PUBLICATION, validateReceiptlessIncident, type ExpectedPublication, type ReceiptlessIncident } from "./receiptless-publication.ts";
 
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -703,35 +704,15 @@ function args(): Map<string, string> {
 }
 
 async function publicationManifestBytes(publication: ExpectedPublication, token: string): Promise<Buffer> {
-  const artifactId = publication.candidateArtifactId;
-  const endpoint = `https://api.github.com/repos/${LIONLOG_REPOSITORY}/actions/artifacts/${artifactId}`;
-  const headers = { authorization: `Bearer ${token}`, accept: "application/vnd.github+json" };
-  const metadataResponse = await fetch(endpoint, { headers, redirect: "error", signal: AbortSignal.timeout(20_000) });
-  if (!metadataResponse.ok) throw new Error("Checkpoint predecessor artifact metadata is unavailable.");
-  const metadata = await metadataResponse.json() as { id?: number; digest?: string; expired?: boolean;
-    workflow_run?: { id?: number; head_sha?: string } };
-  if (metadata.id !== artifactId || metadata.digest !== publication.candidateArtifactDigest
+  const id = String(publication.candidateArtifactId);
+  const metadata = JSON.parse((await readGitHubArtifact(id, "metadata", token)).toString("utf8")) as { digest?: string;
+    expired?: boolean; workflow_run?: { id?: number; head_sha?: string } };
+  if (metadata.digest !== publication.candidateArtifactDigest
     || metadata.expired !== false || !positive(metadata.workflow_run?.id)
     || metadata.workflow_run?.head_sha !== publication.sourceSha) {
     throw new Error("Checkpoint predecessor artifact identity drifted.");
   }
-  const response = await fetch(`${endpoint}/zip`, { headers, redirect: "follow", signal: AbortSignal.timeout(120_000) });
-  if (!response.ok || !response.url.startsWith("https://")
-    || Number(response.headers.get("content-length") ?? 0) > 115_343_360) {
-    throw new Error("Checkpoint predecessor artifact wrapper is unavailable or oversized.");
-  }
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error("Checkpoint predecessor artifact has no response body.");
-  while (true) {
-    const { done, value: chunk } = await reader.read();
-    if (done) break;
-    total += chunk.byteLength;
-    if (total > 115_343_360) throw new Error("Checkpoint predecessor artifact wrapper exceeded its size bound.");
-    chunks.push(chunk);
-  }
-  const wrapper = Buffer.concat(chunks);
+  const wrapper = await readGitHubArtifact(id, "zip", token);
   if (`sha256:${createHash("sha256").update(wrapper).digest("hex")}` !== publication.candidateArtifactDigest) {
     throw new Error("Checkpoint predecessor artifact wrapper digest differs from the receipt.");
   }
@@ -758,8 +739,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       token: process.env.GH_TOKEN ?? "", authorizedWriterId: writerId,
     }) : undefined;
     const incidents = JSON.parse(await readFile(required("--incidents"), "utf8"));
-    const now = new Date(values.get("--now") ?? Date.now());
-    const publication = loaded ? expectedPublicPublication(loaded.checkpoint, incidents, now) : undefined;
+    const now = () => new Date(values.get("--now") ?? Date.now());
+    const publication = loaded ? expectedPublicPublication(loaded.checkpoint, incidents, now()) : undefined;
     const checkpointPublicProof = loaded && publication ? await observeCheckpointPublicProof({
       checkpoint: loaded.checkpoint, publication,
       manifestBytes: (publication.incident ? undefined : loaded.manifestBytes)
@@ -770,7 +751,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       summary: JSON.parse(await readFile(required("--summary"), "utf8")),
       state: JSON.parse(await readFile(required("--state"), "utf8")),
       incidents,
-      now,
+      // Read the clock after the public proof so every headroom check uses the submission time.
+      now: now(),
       productionRef,
       productionSha: values.get("--production-sha"),
       standingPolicy: productionRef ? required("--standing-policy") : undefined,
