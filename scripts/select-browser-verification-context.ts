@@ -25,6 +25,7 @@ export async function selectBrowserVerificationContext(bundleDirectory: string):
   if (sha256(catalogBytes) !== manifest.menu.catalogSha256) throw new Error("Browser verification catalog digest is invalid.");
   const catalog = validatePsuPublicationCatalog(JSON.parse(catalogBytes.toString("utf8")));
   if (catalog.parserVersion !== manifest.menu.parserVersion) throw new Error("Catalog parser version differs from release manifest.");
+  let closedDay: Record<string, unknown> | null = null;
   for (const catalogEntry of catalog.snapshots) {
     const snapshotPath = `menu-data/v2/${catalogEntry.snapshotUrl.slice(2)}`;
     const snapshotBytes = byPath.get(snapshotPath);
@@ -32,21 +33,26 @@ export async function selectBrowserVerificationContext(bundleDirectory: string):
     const snapshot = validatePsuSnapshot(JSON.parse(snapshotBytes.toString("utf8")));
     assertSnapshotMatchesCatalog(snapshot, catalogEntry, catalog.parserVersion);
     const items = snapshot.stations.flatMap((station) => station.items);
-    if (items.length > 0) {
-      return {
-        contextVersion: "lionlog.pages-browser-context.v1",
-        releaseId: manifest.releaseId,
-        shellRevision: manifest.shellRevision,
-        serviceDate: snapshot.query.serviceDate,
-        hallId: snapshot.query.hallId,
-        mealPeriodId: snapshot.query.mealPeriodId,
-        snapshotId: snapshot.snapshotId,
-        expectedItemCount: items.length,
-        expectedFirstFoodName: items[0].name,
-      };
-    }
+    const context = {
+      contextVersion: "lionlog.pages-browser-context.v1",
+      releaseId: manifest.releaseId,
+      shellRevision: manifest.shellRevision,
+      serviceDate: snapshot.query.serviceDate,
+      hallId: snapshot.query.hallId,
+      mealPeriodId: snapshot.query.mealPeriodId,
+      snapshotId: snapshot.snapshotId,
+      expectedItemCount: items.length,
+      expectedFirstFoodName: items[0]?.name ?? null,
+    };
+    if (items.length > 0) return context;
+    closedDay ??= context;
   }
-  throw new Error("Live release has no non-empty menu context for substantive browser verification.");
+  // On breaks PSU verifiably lists nothing anywhere. Only complete, fully recognized-empty coverage qualifies.
+  const { publication } = catalog;
+  if (closedDay && publication.coverage === "complete" && publication.itemCount === 0
+    && publication.sourceObservationCount === 0
+    && publication.recognizedEmptySnapshotCount === catalog.snapshots.length) return closedDay;
+  throw new Error("Live release has neither a menu item nor a complete verified closed day for browser verification.");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

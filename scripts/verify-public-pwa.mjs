@@ -16,7 +16,7 @@ export function assertPageState(state, expected, { offline = false, expectedUrl 
   if (state.title !== "Build a meal | LionLog") throw new Error("LionLog document title is missing.");
   if (state.shellRevision !== expected.shellRevision) throw new Error("Rendered shell revision differs from the approved release.");
   if (state.selectedHall !== expected.hallId || state.selectedPeriod !== expected.mealPeriodId || state.selectedDate !== expected.serviceDate) throw new Error("Browser did not retain the selected approved menu context.");
-  if (state.itemNames.length !== expected.expectedItemCount || state.itemNames[0] !== expected.expectedFirstFoodName) throw new Error("Browser menu item identity/count differs from the approved snapshot.");
+  if (!matchesExpectedItems(state, expected)) throw new Error("Browser menu item identity/count differs from the approved snapshot.");
   if (state.samplePressed || !state.livePressed || /sample/i.test(state.sourceState)) throw new Error("Browser silently switched to sample data.");
   if (state.scrollWidth > state.clientWidth) throw new Error(`Mobile viewport overflows horizontally (${state.scrollWidth} > ${state.clientWidth}).`);
   if (!offline) {
@@ -24,6 +24,15 @@ export function assertPageState(state, expected, { offline = false, expectedUrl 
     if (!state.text.includes("Retrieved")) throw new Error("Live source retrieval time is not visible.");
     if (!state.text.includes("independent") || !state.text.includes("not affiliated with or endorsed by Penn State")) throw new Error("Independent/not-endorsed disclosure is not visible.");
   }
+}
+
+/** A closed day has no dish to compare, so the exact snapshot and its verified-empty message must render instead. */
+function matchesExpectedItems(state, expected) {
+  if (state.itemNames.length !== expected.expectedItemCount) return false;
+  if (expected.expectedItemCount > 0) return state.itemNames[0] === expected.expectedFirstFoodName;
+  const meal = expected.mealPeriodId.replaceAll("-", " ");
+  return state.snapshotId === expected.snapshotId
+    && [`PSU lists no ${meal} items.`, `The saved PSU menu lists no ${meal} items.`].includes(state.emptyText);
 }
 
 export function assertNoBrowserDiagnostics(events) {
@@ -119,7 +128,7 @@ export async function verifyBrowserSession({
       waitForState: (ready) => waitForPageState(pageClient, ready),
     });
     await selectMenuContext(pageClient, expected);
-    const ready = (state) => state.selectedHall === expected.hallId && state.selectedPeriod === expected.mealPeriodId && state.selectedDate === expected.serviceDate && state.itemNames.length === expected.expectedItemCount && state.itemNames[0] === expected.expectedFirstFoodName;
+    const ready = (state) => state.selectedHall === expected.hallId && state.selectedPeriod === expected.mealPeriodId && state.selectedDate === expected.serviceDate && matchesExpectedItems(state, expected);
     const online = await waitForPageState(pageClient, ready);
     online.publicReleaseId = await evaluate(pageClient, `fetch("./release.json", {cache:"no-store"}).then((response) => { if (!response.ok) throw new Error("release marker unavailable"); return response.json(); }).then((marker) => marker.releaseId)`, true);
     assertPageState(online, expected, { expectedUrl });
@@ -860,7 +869,7 @@ async function evaluate(client, expression, awaitPromise = false) {
   return result.result?.value;
 }
 async function pageState(client) {
-  return evaluate(client, `({url: location.href,title: document.title,text: document.body.innerText,shellRevision: document.documentElement.getAttribute("data-lionlog-shell"),selectedHall: document.querySelectorAll("select")[0]?.value ?? null,selectedPeriod: document.querySelectorAll("select")[1]?.value ?? null,selectedDate: document.querySelector('input[type="date"]')?.value ?? null,itemNames: [...document.querySelectorAll(".food-row h3")].map((node) => node.textContent),sourceState: document.querySelector(".menu-section .section-kicker")?.textContent ?? "",livePressed: document.querySelector('button[aria-pressed="true"]')?.textContent === "PSU snapshots",samplePressed: [...document.querySelectorAll("button")].some((button) => button.textContent === "Sample demo" && button.getAttribute("aria-pressed") === "true"),scrollWidth: document.documentElement.scrollWidth,clientWidth: document.documentElement.clientWidth})`);
+  return evaluate(client, `({url: location.href,title: document.title,text: document.body.innerText,shellRevision: document.documentElement.getAttribute("data-lionlog-shell"),selectedHall: document.querySelectorAll("select")[0]?.value ?? null,selectedPeriod: document.querySelectorAll("select")[1]?.value ?? null,selectedDate: document.querySelector('input[type="date"]')?.value ?? null,itemNames: [...document.querySelectorAll(".food-row h3")].map((node) => node.textContent),snapshotId: document.querySelector(".menu-section")?.dataset.snapshotId ?? null,emptyText: document.querySelector(".menu-section .empty-state")?.textContent ?? null,sourceState: document.querySelector(".menu-section .section-kicker")?.textContent ?? "",livePressed: document.querySelector('button[aria-pressed="true"]')?.textContent === "PSU snapshots",samplePressed: [...document.querySelectorAll("button")].some((button) => button.textContent === "Sample demo" && button.getAttribute("aria-pressed") === "true"),scrollWidth: document.documentElement.scrollWidth,clientWidth: document.documentElement.clientWidth})`);
 }
 async function selectMenuContext(client, expected) {
   await evaluate(client, `(async () => {const setNativeValue=(element,value,prototype)=>{if(!element)throw new Error("menu control unavailable");const setter=Object.getOwnPropertyDescriptor(prototype,"value")?.set;if(!setter)throw new Error("native menu-control value setter unavailable");setter.call(element,value);element.dispatchEvent(new Event("input",{bubbles:true}));element.dispatchEvent(new Event("change",{bubbles:true}));};const selects=document.querySelectorAll("select");if(selects.length<2)throw new Error("menu selectors unavailable");setNativeValue(selects[0],${JSON.stringify(expected.hallId)},HTMLSelectElement.prototype);await new Promise((resolve)=>setTimeout(resolve,250));setNativeValue(document.querySelectorAll("select")[1],${JSON.stringify(expected.mealPeriodId)},HTMLSelectElement.prototype);setNativeValue(document.querySelector('input[type="date"]'),${JSON.stringify(expected.serviceDate)},HTMLInputElement.prototype);})()`, true);
@@ -886,7 +895,9 @@ function withTimeout(promise, label) {
   });
 }
 function validateExpectedContext(value) {
-  if (value?.contextVersion !== "lionlog.pages-browser-context.v1" || !/^[a-f0-9]{64}$/.test(value.releaseId ?? "") || !/^[a-f0-9]{40}$/.test(value.shellRevision ?? "") || !/^\d{4}-\d{2}-\d{2}$/.test(value.serviceDate ?? "") || typeof value.hallId !== "string" || typeof value.mealPeriodId !== "string" || !Number.isSafeInteger(value.expectedItemCount) || value.expectedItemCount < 1 || typeof value.expectedFirstFoodName !== "string" || value.expectedFirstFoodName.length < 1) throw new Error("Browser verification context is invalid or empty.");
+  if (value?.contextVersion !== "lionlog.pages-browser-context.v1" || !/^[a-f0-9]{64}$/.test(value.releaseId ?? "") || !/^[a-f0-9]{40}$/.test(value.shellRevision ?? "") || !/^\d{4}-\d{2}-\d{2}$/.test(value.serviceDate ?? "") || typeof value.hallId !== "string" || typeof value.mealPeriodId !== "string" || !Number.isSafeInteger(value.expectedItemCount) || value.expectedItemCount < 0 || !(value.expectedItemCount === 0
+    ? value.expectedFirstFoodName === null && typeof value.snapshotId === "string" && value.snapshotId.length > 0
+    : typeof value.expectedFirstFoodName === "string" && value.expectedFirstFoodName.length > 0)) throw new Error("Browser verification context is invalid or empty.");
   return value;
 }
 

@@ -248,6 +248,55 @@ test("supported candidate verifier accepts a complete frozen live bundle and exa
   });
 });
 
+test("a complete verified closed day keeps an exact browser context instead of failing publication", async () => {
+  // December 22, 2026: every hall listed nothing during winter break, and verification failed after deployment.
+  const root = await mkdtemp(path.join(tmpdir(), "lionlog-closed-day-"));
+  const recoverySite = path.join(root, "recovery-site");
+  const recoveryBundle = path.join(root, "recovery-bundle");
+  await writeShellSite(recoverySite);
+  await createPublicationBundle({
+    site: recoverySite, output: recoveryBundle, releaseKind: "first-release-recovery",
+    commitSha: sourceSha, runId: 200, runAttempt: 1, createdAt: "2026-09-17T11:50:00.000Z",
+  });
+  const liveSite = path.join(root, "live-site");
+  const liveBundle = path.join(root, "live-bundle");
+  await writeLiveSite(liveSite, true);
+  const manifest = await createPublicationBundle({
+    site: liveSite, output: liveBundle, releaseKind: "live", commitSha: sourceSha, runId: 200, runAttempt: 1,
+    createdAt: "2026-09-17T11:55:00.000Z", recoveryManifest: path.join(recoveryBundle, "release-manifest.json"),
+    recoveryArtifactId: 299, recoveryArtifactDigest: `sha256:${"9".repeat(64)}`,
+  });
+  const snapshotId = catalogSnapshotId(await readFile(path.join(liveSite, "menu-data", "v2", "catalog.json"), "utf8"));
+  const context = await selectBrowserVerificationContext(liveBundle);
+  assert.deepEqual(context, {
+    contextVersion: "lionlog.pages-browser-context.v1",
+    releaseId: manifest.releaseId,
+    shellRevision: sourceSha,
+    serviceDate: "2026-09-17",
+    hallId: PSU_RELEASE_HALL_IDS[0],
+    mealPeriodId: "lunch",
+    snapshotId,
+    expectedItemCount: 0,
+    expectedFirstFoodName: null,
+  });
+
+  const page = {
+    url: "https://crunchybrunch.github.io/lionlog/",
+    title: "Build a meal | LionLog",
+    text: "Retrieved now. LionLog is independent and is not affiliated with or endorsed by Penn State.",
+    shellRevision: sourceSha, publicReleaseId: manifest.releaseId,
+    selectedHall: context.hallId, selectedPeriod: "lunch", selectedDate: "2026-09-17",
+    itemNames: [] as string[], snapshotId, emptyText: "PSU lists no lunch items.",
+    sourceState: "Source state: live", livePressed: true, samplePressed: false, scrollWidth: 390, clientWidth: 390,
+  };
+  assert.doesNotThrow(() => assertPageState(page, context));
+  assert.doesNotThrow(() => assertPageState({ ...page, emptyText: "The saved PSU menu lists no lunch items." }, context, { offline: true }));
+  for (const wrong of [
+    { emptyText: null }, { emptyText: "Finding today’s menu." }, { emptyText: "PSU lists no dinner items." },
+    { snapshotId: null }, { snapshotId: "psu:snapshot:v2:other" }, { itemNames: ["Unexpected Food"] },
+  ]) assert.throws(() => assertPageState({ ...page, ...wrong }, context), /identity\/count/);
+});
+
 test("protected final check rejects main drift, artifact drift, expiration, and unresolved prior submissions", () => {
   const summary = summaryFixture();
   const emptyHistory = { historyVersion: "lionlog.pages-incident-history.v1", incidents: [] };
@@ -1264,14 +1313,14 @@ async function writeShellSite(root: string): Promise<void> {
   await writeFile(path.join(root, "sw.js"), `const SHELL_REVISION = "${sourceSha}"; const CACHE='lionlog-shell-${sourceSha}'; const EXCLUDED='menu-data';`);
 }
 
-async function writeLiveSite(root: string): Promise<void> {
+async function writeLiveSite(root: string, closedDay = false): Promise<void> {
   await writeShellSite(root);
   const retrievedAt = new Date("2026-09-17T11:20:00.000Z");
   const cachedAt = new Date("2026-09-17T11:30:00.000Z");
   const snapshots = PSU_RELEASE_HALL_IDS.map((hallId, index) => {
     const hall = getPsuHall(hallId);
     const period = getPsuMealPeriod("lunch");
-    const hasItem = index === 0;
+    const hasItem = !closedDay && index === 0;
     return buildPsuSnapshot(
       { serviceDate: "2026-09-17", hallId, mealPeriodId: period.id, venueIds: [] },
       {
@@ -1289,8 +1338,8 @@ async function writeLiveSite(root: string): Promise<void> {
     publication: {
       mode: "field-release", sourceKind: "psu-public-menu-html", commitSha: sourceSha, serviceDate: "2026-09-17",
       hallIds: [...PSU_RELEASE_HALL_IDS], retrievalStartedAt: "2026-09-17T11:00:00.000Z", retrievalCompletedAt: cachedAt.toISOString(),
-      expectedSnapshotCount: 5, publishedSnapshotCount: 5, recognizedEmptySnapshotCount: 4, itemCount: 1,
-      coverage: "complete", sourceObservationCount: 1, publishedObservationCount: 1, omissions: { "invalid-name": 0 },
+      expectedSnapshotCount: 5, publishedSnapshotCount: 5, recognizedEmptySnapshotCount: closedDay ? 5 : 4, itemCount: closedDay ? 0 : 1,
+      coverage: "complete", sourceObservationCount: closedDay ? 0 : 1, publishedObservationCount: closedDay ? 0 : 1, omissions: { "invalid-name": 0 },
       requestCount: 10, nutritionRequests: 0, nutritionCacheHits: 0,
     },
     serviceDates: ["2026-09-17"],
