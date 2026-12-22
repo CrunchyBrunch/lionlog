@@ -6,7 +6,7 @@ import {
   validateRefreshAccounting,
   type RefreshAttempt,
 } from "../scripts/refresh-policy.ts";
-import { assertNoAutomaticCandidateConflict, preflightAutomaticRefresh } from "../scripts/refresh-preflight.ts";
+import { assertNoAutomaticCandidateConflict, assertNoScheduledCandidateConflict, preflightAutomaticRefresh } from "../scripts/refresh-preflight.ts";
 
 const sourceSha = "a".repeat(40);
 const productionRef = "refs/heads/lionlog-production";
@@ -280,6 +280,35 @@ test("unknown old-run activity still blocks manual candidate and automatic publi
   assert.equal(await preflightAutomaticRefresh({ api: api("deploy", validOld), configuration: config,
     repository: invocation.repository, workflowRef: invocation.workflowRef, workflowSha: sourceSha,
     runId: 900, runAttempt: 1, serviceDate: invocation.serviceDate, trigger: "primary", now: day }), 1_680);
+});
+
+test("retention housekeeping on runs past GitHub's 35-day lifetime cannot consume today's opportunity", async () => {
+  // December 19, 2026: GitHub rewrote updated_at on September producer runs during log retention cleanup.
+  const housekept = { id: 700, head_sha: "b".repeat(40), head_branch: "feature/old-release", event: "workflow_dispatch",
+    run_attempt: 1, status: "completed", conclusion: "failure", created_at: "2026-09-02T17:35:07Z",
+    run_started_at: "2026-09-02T17:35:07Z", updated_at: "2026-10-15T05:09:08Z",
+    path: ".github/workflows/build-live-menu-artifact.yml" };
+  const api = (producerRuns: Record<string, unknown>[]) => ({ getJson: async (url: string) =>
+    url.includes("/347085467/runs") ? { total_count: producerRuns.length, workflow_runs: producerRuns }
+      : { total_count: 0, workflow_runs: [] },
+  getBytes: async () => { throw new Error("unexpected artifact download"); } });
+  const options = { configuration: config, repository: invocation.repository, workflowRef: invocation.workflowRef,
+    workflowSha: sourceSha, runId: 900, runAttempt: 1, serviceDate: invocation.serviceDate,
+    trigger: "primary" as const, now: day };
+  await assert.doesNotReject(assertNoScheduledCandidateConflict({ api: api([housekept]), serviceDate: invocation.serviceDate }));
+  assert.equal(await preflightAutomaticRefresh({ ...options, api: api([housekept]) }), 1_680);
+  await assert.doesNotReject(assertNoAutomaticCandidateConflict({ api: api([housekept]), activation: config.activation,
+    productionRef, serviceDate: invocation.serviceDate, currentRunId: 900 }));
+  await assert.doesNotReject(assertNoScheduledCandidateConflict({ api: api([{ ...housekept, updated_at: null }]),
+    serviceDate: invocation.serviceDate }));
+
+  // Within the lifetime bound, a same-day update still proves possible activity and pauses the day.
+  const recent = { ...housekept, created_at: "2026-09-10T09:17:00Z", run_started_at: "2026-09-10T09:17:00Z" };
+  await assert.rejects(assertNoScheduledCandidateConflict({ api: api([recent]), serviceDate: invocation.serviceDate }),
+    /already consumed or publication is uncertain/);
+  // An incomplete run is never excluded by age.
+  await assert.rejects(assertNoScheduledCandidateConflict({ api: api([{ ...housekept, status: "in_progress" }]),
+    serviceDate: invocation.serviceDate }), /already consumed or publication is uncertain/);
 });
 
 test("retained primary accounting permits one bounded recovery while retained recovery blocks another", async () => {
