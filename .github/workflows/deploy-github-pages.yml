@@ -505,13 +505,13 @@ jobs:
           node --experimental-strip-types scripts/read-github-artifact.ts zip "$SUMMARY_ID" work/supported-pages-public/summary.zip
           node --experimental-strip-types scripts/artifact-digest.ts --expected="$SUMMARY_DIGEST" --file=work/supported-pages-public/summary.zip > /dev/null
           node --experimental-strip-types scripts/artifact-zip.ts --zip=work/supported-pages-public/summary.zip --output=work/supported-pages-public/summary --expected=preapproval.json
+          printf '%s\n' '{"markerVerified":false,"inventoryVerified":false,"browserVerified":false}' > work/supported-pages-public/checks.json
           node --experimental-strip-types scripts/read-github-artifact.ts zip "$CANDIDATE_ARTIFACT_ID" work/supported-pages-public/candidate.zip
           test "sha256:$(sha256sum work/supported-pages-public/candidate.zip | cut -d' ' -f1)" = "$CANDIDATE_ARTIFACT_DIGEST"
           node --experimental-strip-types scripts/artifact-zip.ts --zip=work/supported-pages-public/candidate.zip --output=work/supported-pages-public/candidate --expected=release-manifest.json,site.tar
           node --experimental-strip-types scripts/select-browser-verification-context.ts \
             --bundle=work/supported-pages-public/candidate \
             --output=work/supported-pages-public/browser-context.json
-          printf '%s\n' '{"markerVerified":false,"inventoryVerified":false,"browserVerified":false}' > work/supported-pages-public/checks.json
       - name: Verify public inventory and mobile PWA behavior
         if: ${{ needs.deploy.result == 'success' && needs.deploy.outputs.submission_started == 'true' }}
         shell: bash

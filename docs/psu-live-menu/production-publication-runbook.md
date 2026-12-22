@@ -96,6 +96,8 @@ After the official action succeeds, anonymous checks must establish:
 - zero console warnings/errors;
 - service worker activation and server-independent offline reload of the validated shell/saved menu.
 
+The browser check normally compares a dish count and name. On a closed day, when complete coverage recognizes every planned menu as empty, it requires the exact snapshot ID and the visible "lists no … items" message instead. Any partial or unrecognized empty release still fails.
+
 The retained `lionlog.pages-flat-receipt.v1` contains the exact workflow, candidate, CI, release, staged artifact, optional rollback source, official-action result/page URL, and public-check booleans. `knownGood` is true only when submission started, the official action succeeded at the canonical URL, and marker, inventory, and browser checks all passed. Otherwise a started attempt is `unresolved: true`.
 
 ## Rollback
