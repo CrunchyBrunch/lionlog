@@ -10,6 +10,7 @@ import { validatePublishedIncidentRecord, type PublishedIncident } from "./publi
 import { collectPublishedResolution, type PublishedResolution } from "./published-incident-collection.ts";
 import { assertCheckpointRunBoundary, loadPublicationCheckpoint, type VerifiedPublicationCheckpoint } from "./publication-checkpoint.ts";
 import { branchFromProductionRef } from "./supported-pages-release.ts";
+import { RECEIPTLESS_PUBLICATION, validateReceiptlessIncident } from "./receiptless-publication.ts";
 
 const API_ROOT = "https://api.github.com";
 const PER_PAGE = 100;
@@ -378,7 +379,10 @@ function parseIncidentContracts(value: unknown, now: Date): Map<string, Incident
     if (!GIT_SHA.test(workflowSha)) throw new Error("Incident workflow SHA is invalid.");
     const published = incident.outcome === "resolved-published-browser-unverified"
       ? validatePublishedIncidentRecord(incident, now) : null;
-    const collectorEvidence = validateIncidentCollectionEvidence(incident.collectorEvidence, runId, runAttempt, workflowSha);
+    // Only a receiptless record may describe a run on the production branch.
+    const branch = incident.outcome === RECEIPTLESS_PUBLICATION
+      ? validateReceiptlessIncident(incident, now).collectorEvidence.headBranch : "main";
+    const collectorEvidence = validateIncidentCollectionEvidence(incident.collectorEvidence, runId, runAttempt, workflowSha, branch);
     const legacyEvidence = incident.outcome === "resolved-legacy-pre-submission-failure"
       ? validateLegacyEvidenceContract(incident.legacyEvidence)
       : null;
@@ -392,12 +396,12 @@ function parseIncidentContracts(value: unknown, now: Date): Map<string, Incident
   return contracts;
 }
 
-function validateIncidentCollectionEvidence(value: unknown, runId: number, runAttempt: number, workflowSha: string): IncidentCollectionEvidence {
+function validateIncidentCollectionEvidence(value: unknown, runId: number, runAttempt: number, workflowSha: string, branch: string): IncidentCollectionEvidence {
   const evidence = value as IncidentCollectionEvidence;
   if (
     !hasExactKeys(value, ["conclusion", "event", "headBranch", "jobs", "status", "workflowId", "workflowPath"])
     || evidence.workflowId !== PROMOTION_WORKFLOW_ID || evidence.workflowPath !== ".github/workflows/deploy-github-pages.yml"
-    || evidence.event !== "workflow_dispatch" || evidence.headBranch !== "main" || evidence.status !== "completed"
+    || evidence.event !== "workflow_dispatch" || evidence.headBranch !== branch || evidence.status !== "completed"
     || !terminalConclusion(evidence.conclusion) || !Array.isArray(evidence.jobs) || evidence.jobs.length < 1
   ) throw new Error("Incident collection evidence is invalid.");
   const jobIds = new Set<number>();

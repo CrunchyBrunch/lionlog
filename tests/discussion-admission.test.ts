@@ -119,7 +119,7 @@ test("orchestrator binds an admitted comment before checkpoint read and never di
     configuration: { activation: "ENABLE_AUTOMATIC_LIONLOG_REFRESH",
       sourceAuthorization: "I_APPROVE_AUTOMATIC_PSU_REQUESTS",
       productionRef: "refs/heads/production", productionSha: receiverSha },
-    standingPolicy: STANDING_PUBLICATION_POLICY, writerId: 42,
+    standingPolicy: STANDING_PUBLICATION_POLICY, writerId: 42, incidentHistory: { incidents: [] },
     now: new Date("2026-11-10T10:20:00Z"), discussionWake: wake,
     dispatchMode: "external",
     botUserId: botId, botLogin: "lionlog-daily-menu-dispatcher[bot]", discussionNodeId: discussionId,
@@ -141,7 +141,7 @@ test("discussion event cannot enter the orchestrator without the explicit extern
     configuration: { activation: "ENABLE_AUTOMATIC_LIONLOG_REFRESH",
       sourceAuthorization: "I_APPROVE_AUTOMATIC_PSU_REQUESTS",
       productionRef: "refs/heads/production", productionSha: receiverSha },
-    standingPolicy: STANDING_PUBLICATION_POLICY, writerId: 42,
+    standingPolicy: STANDING_PUBLICATION_POLICY, writerId: 42, incidentHistory: { incidents: [] },
     now: new Date("2026-11-10T10:20:00Z"), discussionWake: wake,
     botUserId: botId, discussionNodeId: discussionId
   }), /inactive/);

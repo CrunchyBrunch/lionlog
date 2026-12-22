@@ -8,7 +8,9 @@ import { parseArtifactZip } from "./artifact-zip.ts";
 import { assertNoScheduledCandidateConflict } from "./refresh-preflight.ts";
 import { verifyDiscussionAdmission, type DiscussionWake } from "./discussion-admission.ts";
 import { assertSharedOpportunity, verifyDayReservation } from "./shared-opportunity.ts";
+import incidentHistory from "../infrastructure/publication/pages-incident-history.json" with { type: "json" };
 import { loadPublicationCheckpoint } from "./publication-checkpoint.ts";
+import { expectedPublicPublication } from "./receiptless-publication.ts";
 import { observePublicRelease } from "./public-release-state.ts";
 import { assertRefreshConfiguration, LATEST_DAILY_START_MINUTE, PROPOSED_PRIMARY_MINUTE,
   PROPOSED_PRIMARY_WINDOW_MINUTES, type RefreshConfiguration } from "./refresh-policy.ts";
@@ -179,6 +181,7 @@ export async function runDailyPublication(options: {
   wallNowMs?: () => number; elapsedNowMs?: () => number;
   loadCheckpoint?: typeof loadPublicationCheckpoint;
   observePublic?: typeof observePublicRelease;
+  incidentHistory: unknown;
   discussionWake?: DiscussionWake; botUserId?: number; botLogin?: string; discussionNodeId?: string;
   dispatchMode?: string;
   binding?: (value: Record<string, unknown>) => Promise<void>;
@@ -263,9 +266,10 @@ export async function runDailyPublication(options: {
   const checkpoint = await readCheckpoint({ token: options.token, authorizedWriterId: options.writerId,
     fetchImpl: boundedFetch });
   remainingMs();
+  const expectedPublic = expectedPublicPublication(checkpoint.checkpoint, options.incidentHistory, options.now);
   const publicBefore = await observePublic(boundedFetch);
   remainingMs();
-  if (publicBefore.state !== "present" || publicBefore.releaseId !== checkpoint.checkpoint.publication.releaseId) {
+  if (publicBefore.state !== "present" || publicBefore.releaseId !== expectedPublic.releaseId) {
     throw new Error("Public predecessor differs from the authenticated checkpoint.");
   }
   if (!discussion) await assertOnlyScheduledOpportunity(boundedApi, serviceDate, options.schedulerRunId);
@@ -323,7 +327,7 @@ export async function runDailyPublication(options: {
   await checkPin();
   const predecessor = await observePublic(boundedFetch);
   remainingMs();
-  if (predecessor.state !== "present" || predecessor.releaseId !== checkpoint.checkpoint.publication.releaseId) {
+  if (predecessor.state !== "present" || predecessor.releaseId !== expectedPublic.releaseId) {
     throw new Error("Public predecessor changed before publication dispatch.");
   }
   assertPromotionHeadroom();
@@ -417,7 +421,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   try {
     const wake = process.env.GITHUB_EVENT_NAME === "discussion_comment"
       ? JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH ?? "", "utf8")) as DiscussionWake : undefined;
-    await runDailyPublication({ api: new GitHubApi(token), token, repository: process.env.GITHUB_REPOSITORY ?? "",
+    await runDailyPublication({ incidentHistory, api: new GitHubApi(token), token, repository: process.env.GITHUB_REPOSITORY ?? "",
       event: process.env.GITHUB_EVENT_NAME ?? "", workflowRef: process.env.GITHUB_WORKFLOW_REF ?? "",
       attempt: Number(process.env.GITHUB_RUN_ATTEMPT), now: new Date(), summary,
       schedulerRunId: Number(process.env.GITHUB_RUN_ID), schedulerSha: process.env.GITHUB_SHA ?? "",

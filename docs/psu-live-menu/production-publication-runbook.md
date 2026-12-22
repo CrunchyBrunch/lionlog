@@ -80,6 +80,10 @@ Legacy attempts `34609219734/1` and `34881025561/1` are reconciled from exact im
 
 The removed custom OIDC adapter, Pages POST/status polling, repository deployment ledgers, partial-coverage exception tokens, pre-submission exception tokens, and automatic recovery mode must not be reintroduced as a workaround. The current digest-bound canonical approval-expiry contract remains mandatory.
 
+### Published release without a receipt
+
+Run `51033380150/1` deployed the December 22 closed-day release, then verification stopped before it wrote a receipt. Its `resolved-published-without-receipt` record binds the exact run, jobs, steps, retained candidate, manifest and prior checkpoint. While that checkpoint is current, the expected public release is the recorded one. The final gate must still find the exact attempt in history and prove every public file against the recorded manifest. The incident can never become a checkpoint. After the next known-good publication advances the checkpoint, the record has no effect. Add a new record only through source review.
+
 ## Public acceptance and receipt
 
 After the official action succeeds, anonymous checks must establish:
@@ -101,6 +105,14 @@ The retained `lionlog.pages-flat-receipt.v1` contains the exact workflow, candid
 Rollback selects an exact retained candidate that a prior flat receipt binds to the same artifact ID/digest, manifest digest, and release ID. It uses the same staging validation, protected approval, official deploy action, and public acceptance checks. It does not rebuild, contact PSU, or silently change menu freshness semantics.
 
 First-release recovery is not automated. If the first supported release fails without a known-good rollback target, stop and prepare a separately reviewed, explicitly authorized response. Do not infer permission to deploy the legacy app-only recovery artifact.
+
+## Rolling out a reviewed revision
+
+1. Confirm that `main` is the independently reviewed tree and that its first push CI attempt passed. Confirm that no workflow run is active.
+2. Ask the owner before lifting the `update` rule of the `LionLog immutable production pin` ruleset. Keep its force-push and deletion rules active. Fast-forward `production/daily-menus` to the revision, then restore the full ruleset at once and read it back.
+3. Set `LIONLOG_PRODUCTION_SHA`, then `LIONLOG_DISPATCH_RECEIVER_SHA`, to the revision and read both back. Daily runs skip until the receiver value equals `main`.
+4. The owner sets `LIONLOG_MONITOR_RECEIVER_SHA` and `LIONLOG_MONITOR_PRODUCTION_SHA` in the Apps Script monitor.
+5. After the next scheduled run, check the public menus, the signed checkpoint and the monitor result.
 
 ## Prohibited shortcuts
 
