@@ -18,7 +18,7 @@
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next --ignore-pattern work"
   },
   "dependencies": {
-    "parse5": "^8.0.1",
+    "parse5": "^8.1.1",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "zod": "^4.6.6"
