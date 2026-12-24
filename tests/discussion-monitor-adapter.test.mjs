@@ -198,6 +198,43 @@ test('queued receiver raises the 10:00 warning even with a workflow timestamp', 
     x.key === 'morning-start' && x.status === 'alert'));
 });
 
+for (const status of ['requested', 'waiting', 'pending']) {
+  test(`${status} receiver is not started and still raises the 10:00 warning`, () => {
+    const now = new Date('2026-11-10T15:20:00Z');
+    const f = fixture({ run: { ...receiver, status } });
+    const evidence = f.collect(now);
+    assert.equal(evidence.dispatchEvidence, 'binding-pending');
+    assert.equal(evidence.stage, 'receiver-queued');
+    assert.equal(evidence.startedAt, null);
+    assert.ok(f.evaluate(evidence, now).events.some(x =>
+      x.key === 'morning-start' && x.status === 'alert'));
+  });
+
+  test(`${status} downstream run stays bound but cannot count as success or change identity`, () => {
+    const now = new Date('2026-11-10T11:30:00Z');
+    const between = { ...promotion, status, conclusion: null };
+    const dispatched = { ...binding, stage: 'promotion-dispatched' };
+    delete dispatched.checkpointRunId; delete dispatched.releaseId;
+    const evidence = fixture({ artifact: true, bindingValue: dispatched, promotionRun: between }).collect(now);
+    assert.equal(evidence.dispatchEvidence, 'bound');
+    assert.equal(evidence.stage, 'promotion-dispatched');
+    assert.equal(evidence.failed, false);
+    assert.equal(evidence.sequenceComplete, false);
+    assert.equal(fixture({ artifact: true, promotionRun: between }).collect(now).dispatchEvidence, 'conflict');
+    for (const drift of [{ run_attempt: 2 }, { head_sha: 'd'.repeat(40) }, { head_branch: 'main' }]) {
+      assert.equal(fixture({ artifact: true, bindingValue: dispatched,
+        promotionRun: { ...between, ...drift } }).collect(now).dispatchEvidence, 'unavailable');
+    }
+  });
+}
+
+test('undocumented run statuses remain unavailable evidence', () => {
+  const now = new Date('2026-11-10T11:30:00Z');
+  assert.equal(fixture({ run: { ...receiver, status: 'paused' } }).collect(now).dispatchEvidence, 'unavailable');
+  assert.equal(fixture({ artifact: true, promotionRun: { ...promotion, status: 'paused' } })
+    .collect(now).dispatchEvidence, 'unavailable');
+});
+
 test('wrong receiver SHA cannot recover morning start or claim expected-run failure', () => {
   const now = new Date('2026-11-10T15:20:00Z');
   const f = fixture({ run: { ...receiver, head_sha: 'd'.repeat(40),

@@ -7,6 +7,8 @@ import { RECEIVER_PATH, isExpectedGraphqlBot, verifyDiscussionAdmission, type Di
 
 const REPOSITORY = "CrunchyBrunch/lionlog";
 const SHA = /^[a-f0-9]{40}$/;
+/** Every run status GitHub documents. Its docs do not say when each applies, so none of them proves a changed identity. */
+export const RUN_STATUSES: readonly string[] = ["queued", "in_progress", "completed", "requested", "waiting", "pending"];
 type Run = { id: number; path: string; event: string; run_attempt: number; head_sha: string;
   head_branch: string; actor?: { id?: number; login?: string }; display_title?: string;
   status: string; conclusion: string | null; created_at: string };
@@ -138,7 +140,7 @@ async function runs(api: DiscussionEvidenceApi, event: string, day: string, acto
     for (const run of response.workflow_runs) {
       if (!positive(run?.id) || seen.has(run.id) || run.event !== event || run.path !== RECEIVER_PATH
         || !positive(run.run_attempt) || !SHA.test(run.head_sha) || run.head_branch !== "main"
-        || !["queued", "in_progress", "completed"].includes(run.status)
+        || !RUN_STATUSES.includes(run.status)
         || !canonical(run.created_at)) throw new Error("Shared opportunity history identity is invalid.");
       seen.add(run.id); out.push(run);
     }

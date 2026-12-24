@@ -409,6 +409,46 @@ test("only an initially invisible dispatched run gets bounded status reads, with
   }
 });
 
+test("documented transitional statuses keep waiting; identity drift and unknown statuses still stop", async () => {
+  // Run 51564933491 stopped being "in_progress" between two jobs and the scheduler abandoned a good release.
+  const transitional = ["requested", "queued", "pending", "in_progress", "waiting"];
+  const cases: Array<{ name: string; run: number; reads: Array<Record<string, unknown>>; error?: RegExp }> = [
+    ...[100, 101, 102].map((run) => ({ name: `transitional ${run}`, run,
+      reads: transitional.map((status) => ({ status, conclusion: null })) })),
+    ...Object.entries({ id: 999, path: ".github/workflows/ci.yml", workflow_id: 1, event: "push", run_attempt: 2,
+      head_sha: "e".repeat(40), head_branch: "main" }).map(([key, value]) => ({ name: `waiting with changed ${key}`,
+      run: 101, reads: [{ status: "waiting", conclusion: null, [key]: value }], error: /run identity changed or was rerun/ })),
+    { name: "failure after waiting", run: 101, reads: [{ status: "waiting", conclusion: null },
+      { status: "completed", conclusion: "failure" }], error: /ended failure/ },
+    ...["paused", "", null, undefined].map((status) => ({ name: `unknown ${status}`, run: 101,
+      reads: [{ status, conclusion: null }], error: /reported unknown run status/ })),
+  ];
+  for (const scenario of cases) {
+    const { api, dispatched, manifest } = await completeSequenceFixture();
+    const get = api.get;
+    const reads = [...scenario.reads];
+    const waits: number[] = [];
+    let checkpointReads = 0;
+    api.get = async (route) => {
+      const value = await get(route);
+      return route.endsWith(`/actions/runs/${scenario.run}`) && reads.length > 0
+        ? { ...value as object, ...reads.shift() } : value;
+    };
+    const sequence = runDailyPublication({ ...fixed, api, now: new Date("2026-10-19T09:17:00Z"),
+      wallNowMs: () => Date.parse("2026-10-19T09:17:00Z"), sleep: async (ms) => { waits.push(ms); },
+      loadCheckpoint: async () => ({ checkpoint: { publication: { releaseId: checkpointReads++ === 0
+        ? "c".repeat(64) : manifest.releaseId }, boundary: { runId: 101 } } }) as unknown as Awaited<ReturnType<typeof loadPublicationCheckpoint>>,
+      observePublic: async () => ({ state: "present", releaseId: "c".repeat(64) }) });
+    if (scenario.error) await assert.rejects(sequence, scenario.error, scenario.name);
+    else {
+      assert.deepEqual(await sequence, { candidateRunId: 100, promotionRunId: 101, checkpointRunId: 102 }, scenario.name);
+      assert.deepEqual(waits, transitional.map(() => 15_000), scenario.name);
+    }
+    assert.equal(reads.length, 0, scenario.name);
+    assert.equal(dispatched.length, scenario.error ? 2 : 3, scenario.name);
+  }
+});
+
 test("elapsed deadline gates every dispatch and terminal result at equality", async () => {
   const limit = 3 * 60 * 60_000;
   const cases = [
