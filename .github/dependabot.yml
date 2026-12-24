@@ -1,0 +1,13 @@
+# npm: security fixes only (repository setting). Routine npm bumps stay manual,
+# because every merge to main pauses the daily run until the receiver SHA moves.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

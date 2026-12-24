@@ -65,6 +65,10 @@ The project is a React, Vite, and TypeScript site built with vinext for static-f
 
 No project license has been selected. The public repository is readable, but public visibility does not grant general reuse rights. A permissive license such as MIT is the recommended default if the owner wants broad reuse; selecting or adding a license remains an explicit owner decision. Third-party packages and assets remain governed by their own licenses.
 
+## Security
+
+See the [security plan](docs/security.md) for controls, dependency rules and alert response.
+
 ## Architecture audits
 
 - [`v0.2.0-alpha.1` PSU live-menu source and architecture audit](docs/psu-live-menu/README.md)

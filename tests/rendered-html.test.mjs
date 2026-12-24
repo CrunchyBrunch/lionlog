@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
+import { register } from "node:module";
 import test from "node:test";
+
+// The server build imports this Worker-only module for optional tracing. Plain Node has no such module.
+const workersStub = "data:text/javascript,export const tracing = undefined;";
+register(`data:text/javascript,${encodeURIComponent(`export async function resolve(specifier, context, next) {
+  return specifier === "cloudflare:workers"
+    ? { shortCircuit: true, url: ${JSON.stringify(workersStub)} }
+    : next(specifier, context);
+}`)}`);
 
 async function render() {
   const workerUrl = new URL("../dist/server/index.js", import.meta.url);
@@ -35,6 +44,10 @@ test("server-renders the unavailable live shell without a sample fallback", asyn
   assert.match(viewportTag, /width=device-width/i);
   assert.match(viewportTag, /initial-scale=1/i);
   assert.match(viewportTag, /viewport-fit=cover/i);
+  const policy = (html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/i)?.[1] ?? "").replaceAll("&#x27;", "'");
+  for (const directive of ["default-src 'self'", "connect-src 'self'", "worker-src 'self' blob:", "object-src 'none'", "base-uri 'self'"]) {
+    assert.ok(policy.split("; ").includes(directive), directive);
+  }
   assert.match(html, /v0\.6\.0/i);
   assert.match(html, /apple-mobile-web-app-status-bar-style" content="black-translucent"/i);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton|Your site is taking shape/i);

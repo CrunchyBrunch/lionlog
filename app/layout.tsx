@@ -41,10 +41,28 @@ export const metadata: Metadata = {
   },
 };
 
+// Pages cannot send headers, so the static export carries its policy in the document.
+// Framework bootstrap scripts are inline. connect-src keeps all requests on this origin.
+// The release verifier starts a blob: worker, so worker-src must allow it or daily publication stops.
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "connect-src 'self'",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join("; ");
+
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" className={display.variable} data-lionlog-shell={process.env.LIONLOG_SHELL_REVISION ?? "development"}>
       <head>
+        {process.env.NODE_ENV === "production" && (
+          <meta httpEquiv="Content-Security-Policy" content={contentSecurityPolicy} />
+        )}
         <link rel="manifest" href="./manifest.webmanifest" />
         <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
