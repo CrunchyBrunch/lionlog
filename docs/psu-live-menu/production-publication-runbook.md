@@ -84,6 +84,18 @@ The removed custom OIDC adapter, Pages POST/status polling, repository deploymen
 
 Run `51033380150/1` deployed the December 22 closed-day release, then verification stopped before it wrote a receipt. Its `resolved-published-without-receipt` record binds the exact run, jobs, steps, retained candidate, manifest and prior checkpoint. While that checkpoint is current, the expected public release is the recorded one. The final gate must still find the exact attempt in history and prove every public file against the recorded manifest. The incident can never become a checkpoint. After the next known-good publication advances the checkpoint, the record has no effect. Add a new record only through source review.
 
+### Known-good release without a checkpoint
+
+The scheduler can stop after it dispatches a promotion that then succeeds. The public site is ahead of the signed checkpoint, and the next daily run stops at `Public predecessor differs from the authenticated checkpoint.` before it contacts PSU. Promotion `51564933491/1` did this on December 24: the scheduler rejected the run while it was between two jobs.
+
+This is not a receiptless publication. Do not add an incident record. If the promotion concluded `success` on attempt 1, its receipt is `knownGood`, and no later promotion exists, finish the sequence with its own last step:
+
+1. Get the owner's authorization for one dispatch.
+2. Dispatch `advance-refresh-checkpoint.yml` on `production/daily-menus` with `expected_promotion_run_id` set to that promotion run. The writer revalidates the receipt, candidate, attempt history and every public file before it appends.
+3. Confirm that the checkpoint on `lionlog-publication-state` names that run and the public release ID.
+
+Do this before you roll out another revision. The writer requires the promotion's SHA to equal `LIONLOG_PRODUCTION_SHA`, so it rejects the promotion after the pin moves. If the writer fails, read the state branch before you ask for another dispatch.
+
 ## Public acceptance and receipt
 
 After the official action succeeds, anonymous checks must establish:
