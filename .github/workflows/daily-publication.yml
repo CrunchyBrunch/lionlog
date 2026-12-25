@@ -90,7 +90,7 @@ jobs:
           ref: ${{ github.sha }}
           path: receiver
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
@@ -107,7 +107,7 @@ jobs:
           LIONLOG_OPPORTUNITY_PHASE: prepare
         run: node --experimental-strip-types receiver/scripts/shared-opportunity.ts
       - name: Persist the day reservation before any producer request
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lionlog-day-reservation-${{ steps.opportunity.outputs.service_date }}
           path: receiver/day-reservation.json
@@ -173,7 +173,7 @@ jobs:
         working-directory: production
       - name: Retain run-bound dispatch correlation
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lionlog-discussion-binding-${{ github.run_id }}-1
           path: production/discussion-binding.json
