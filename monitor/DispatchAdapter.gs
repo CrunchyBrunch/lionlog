@@ -12,11 +12,14 @@ function collectLionLogMonitorEvidence(now, publicationProof, options = {}) {
   if (mode !== 'schedule' && mode !== 'external') throw new Error('Unknown monitor dispatch mode.');
   const token = options.token ?? props.getProperty('LIONLOG_MONITOR_GITHUB_TOKEN');
   if (!token) throw new Error('Read-only monitor token missing.');
-  const expectedSha = props.getProperty('LIONLOG_MONITOR_RECEIVER_SHA');
+  const day = Utilities.formatDate(now, 'America/New_York', 'yyyy-MM-dd');
+  const staged = mode === 'external' && props.getProperty('LIONLOG_MONITOR_STAGE_ENVIRONMENT_ID')
+    ? JSON.parse(props.getProperty('LIONLOG_MONITOR_LAST_STAGE') || 'null') : null;
+  const expectedSha = staged?.day === day ? staged.receiver : props.getProperty('LIONLOG_MONITOR_RECEIVER_SHA');
   const botId = Number(props.getProperty('LIONLOG_MONITOR_BOT_USER_ID'));
   const botLogin = props.getProperty('LIONLOG_MONITOR_BOT_LOGIN');
   const discussionId = props.getProperty('LIONLOG_MONITOR_DISCUSSION_NODE_ID');
-  const productionSha = props.getProperty('LIONLOG_MONITOR_PRODUCTION_SHA');
+  const productionSha = staged?.day === day ? staged.production : props.getProperty('LIONLOG_MONITOR_PRODUCTION_SHA');
   const productionBranch = props.getProperty('LIONLOG_MONITOR_PRODUCTION_BRANCH');
   if (mode === 'external' && (!/^[a-f0-9]{40}$/.test(expectedSha || '')
     || !Number.isSafeInteger(botId) || botId < 1 || !/^[a-f0-9]{40}$/.test(productionSha || '')
@@ -25,7 +28,6 @@ function collectLionLogMonitorEvidence(now, publicationProof, options = {}) {
     || !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(productionBranch || ''))) {
     throw new Error('External monitor pins are incomplete.');
   }
-  const day = Utilities.formatDate(now, 'America/New_York', 'yyyy-MM-dd');
   const api = function (route) { return llMonitorGetJson('https://api.github.com/' + route, token); };
   const event = mode === 'schedule' ? 'schedule' : 'discussion_comment';
   const result = Object.assign({}, publicationProof, { date: day, mode: mode,
