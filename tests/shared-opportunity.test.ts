@@ -108,6 +108,24 @@ test("history gaps, reruns and old-revision non-skips block before a producer ca
   await assert.rejects(assertSharedOpportunity(rerun.app), /run identity|history|attempt/i);
 });
 
+test("run history accepts every documented status and still consumes the day", async () => {
+  const listed = (status: string) => {
+    const f = fixture([], [external]);
+    const read = f.api.get;
+    // The exact current run still has to read back as in progress; only the history listing varies.
+    f.api.get = async (route) => route.includes("/runs?event=discussion_comment")
+      ? { total_count: 1, workflow_runs: [{ ...external, status }] } : read(route);
+    return f.app;
+  };
+  for (const status of ["queued", "in_progress", "requested", "waiting", "pending"]) {
+    assert.deepEqual(await assertSharedOpportunity(listed(status)), { serviceDate: day }, status);
+    const second = fixture([{ ...schedule, status }], [external]);
+    await assert.rejects(assertSharedOpportunity(second.app), /another trusted/, status);
+  }
+  await assert.rejects(assertSharedOpportunity(listed("paused")), /history identity is invalid/);
+  await assert.rejects(assertSharedOpportunity(fixture([], [{ ...external, status: "waiting" }]).app), /run identity is invalid/);
+});
+
 test("default cron needs no unprovisioned bot, but enabled external authority requires its sticky identity", async () => {
   const f = fixture([schedule], []);
   const legacy = { ...f.cron, botId: undefined, botLogin: undefined, discussionNodeId: undefined };

@@ -7,7 +7,7 @@ import { readGitHubArtifact } from "./read-github-artifact.ts";
 import { parseArtifactZip } from "./artifact-zip.ts";
 import { assertNoScheduledCandidateConflict } from "./refresh-preflight.ts";
 import { verifyDiscussionAdmission, type DiscussionWake } from "./discussion-admission.ts";
-import { assertSharedOpportunity, verifyDayReservation } from "./shared-opportunity.ts";
+import { assertSharedOpportunity, RUN_STATUSES, verifyDayReservation } from "./shared-opportunity.ts";
 import incidentHistory from "../infrastructure/publication/pages-incident-history.json" with { type: "json" };
 import { loadPublicationCheckpoint } from "./publication-checkpoint.ts";
 import { expectedPublicPublication } from "./receiptless-publication.ts";
@@ -162,8 +162,11 @@ async function waitForRun(api: DailyApi, id: number, workflow: string, workflowI
     remainingMs();
     if (run?.id !== id || run.path !== workflow || (workflowId !== undefined && run.workflow_id !== workflowId)
       || run.event !== "workflow_dispatch" || run.run_attempt !== 1 || run.head_sha !== config.productionSha
-      || run.head_branch !== branch || !["queued", "in_progress", "completed"].includes(run.status)) {
+      || run.head_branch !== branch) {
       throw new Error(`${workflow} run identity changed or was rerun.`);
+    }
+    if (!RUN_STATUSES.includes(run.status)) {
+      throw new Error(`${workflow} reported unknown run status ${JSON.stringify(run.status)}.`);
     }
     if (run.status === "completed") {
       if (run.conclusion !== "success") throw new Error(`${workflow} ended ${run.conclusion ?? "without a conclusion"}.`);

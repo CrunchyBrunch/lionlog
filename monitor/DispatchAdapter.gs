@@ -1,6 +1,9 @@
 /* Deploy with the existing read-only Apps Script monitor at cutover; no hosted edit here. */
 const LL_MONITOR_REPO = 'CrunchyBrunch/lionlog';
 const LL_MONITOR_PATH = '.github/workflows/daily-publication.yml';
+// The documented run statuses other than in_progress and completed. None of them shows a job running.
+const LL_MONITOR_NOT_RUNNING = ['queued', 'requested', 'waiting', 'pending'];
+const LL_MONITOR_STATUSES = LL_MONITOR_NOT_RUNNING.concat(['in_progress', 'completed']);
 
 /** Normal dispatch collector. The hosted collector supplies its existing signed checkpoint/public proof. */
 function collectLionLogMonitorEvidence(now, publicationProof, options = {}) {
@@ -58,7 +61,7 @@ function collectLionLogMonitorEvidence(now, publicationProof, options = {}) {
   const run = api('repos/' + LL_MONITOR_REPO + '/actions/runs/' + runs[0].id);
   if (run.id !== runs[0].id || run.path !== LL_MONITOR_PATH || run.event !== event
     || run.run_attempt !== 1 || run.head_branch !== 'main'
-    || !['queued', 'in_progress', 'completed'].includes(run.status)
+    || !LL_MONITOR_STATUSES.includes(run.status)
     || (run.status === 'completed' && !['success', 'failure', 'cancelled', 'timed_out'].includes(run.conclusion))) {
     throw new Error('Receiver run readback differs from history.');
   }
@@ -77,8 +80,8 @@ function collectLionLogMonitorEvidence(now, publicationProof, options = {}) {
   result.receiverStatus = run.status;
   result.failed = run.status === 'completed' && run.conclusion !== 'success';
   result.terminal = run.status === 'completed';
-  result.startedAt = run.status === 'queued' ? null : llMonitorTime(run.run_started_at, day);
-  result.stage = run.status === 'queued' ? 'receiver-queued' : 'receiver-running';
+  result.startedAt = LL_MONITOR_NOT_RUNNING.includes(run.status) ? null : llMonitorTime(run.run_started_at, day);
+  result.stage = LL_MONITOR_NOT_RUNNING.includes(run.status) ? 'receiver-queued' : 'receiver-running';
   if (mode === 'schedule') {
     result.dispatchEvidence = 'complete';
     return result; // Existing signed producer admission/public proof remains authoritative.
@@ -137,7 +140,7 @@ function collectLionLogMonitorEvidence(now, publicationProof, options = {}) {
     if (child.id !== pair[0] || child.path !== pair[1] || child.event !== 'workflow_dispatch'
       || child.run_attempt !== 1 || child.head_sha !== productionSha
       || child.head_branch !== productionBranch
-      || !['queued', 'in_progress', 'completed'].includes(child.status)) {
+      || !LL_MONITOR_STATUSES.includes(child.status)) {
       throw new Error('Bound downstream run changed identity.');
     }
     childRuns[pair[1]] = child;
@@ -231,7 +234,7 @@ function evaluateLionLogDispatchPoll(e, now, previous) {
   transition('evidence-unavailable', complete ? false : (pending && proofComplete ? null : true));
   transition('workflow-failure', e.failed === true ? true : (success ? false : null));
   transition('morning-start', productionStarted || success ? false
-    : (minute >= 600 && (complete || e.receiverStatus === 'queued') ? true : null));
+    : (minute >= 600 && (complete || LL_MONITOR_NOT_RUNNING.includes(e.receiverStatus)) ? true : null));
   transition('completion-freshness', !success && (e.failed === true || overdue
     || (complete && started && e.terminal)) ? true : (success ? false : null));
   transition('final-admission', admissionVerified && e.admittedBeforeCutoff === true ? false
