@@ -168,6 +168,7 @@ test("Pages root-reference validation rejects same-origin roots in every generat
       ["_next/static/app.css", "@font-face{src:url('/_next/static/font.woff2')}"],
       ["_next/static/app.js", 'const chunks=["/_next/static/root.js"]'],
       ["index.rsc", String.raw`{\"href\":\"/_next/static/root.css\"}`],
+      ["index.txt", String.raw`{\"href\":\"/_next/static/root.css\"}`],
       ["sw.js", "const SHELL_REVISION = \"development\"; const SHELL = '/icons/icon-192.png'; const CACHE = 'lionlog-shell-development'; const EXCLUDED = 'menu-data';"],
     ] as const) {
       await writeSiteFixture(root);
