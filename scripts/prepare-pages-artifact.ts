@@ -152,7 +152,8 @@ function findRootHostedApplicationReference(relativePath: string, text: string):
   if (extension === ".css") {
     patterns.push(new RegExp(String.raw`url\(\s*["']?\/(?:${ROOT_HOSTED_APPLICATION_PATH})`, "i"));
   }
-  if ([".html", ".js", ".json", ".rsc", ".webmanifest"].includes(extension)) {
+  if ([".html", ".js", ".json", ".rsc", ".txt", ".webmanifest"].includes(extension)) {
+    // vinext writes the RSC payload as index.txt (index.rsc before 1.1).
     // Covers generated JS string tables and both plain and JSON-escaped RSC
     // bootstrap strings without treating external absolute URLs as same-origin.
     patterns.push(new RegExp(String.raw`(?:["'\x60]|\\["'])\/(?:${ROOT_HOSTED_APPLICATION_PATH})`, "i"));

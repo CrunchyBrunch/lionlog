@@ -14,7 +14,7 @@ LionLog is a static site. It has no accounts, server, database or analytics. Foo
 
 | Attack | Exposure here | Control |
 | --- | --- | --- |
-| [React Server Components remote code execution](https://github.com/advisories/GHSA-xqc2-xf4c-x3h3) (critical, October 2026) | The lockfile held an affected version. The public site runs no React server, so the published pages were not exposed. | React packages are on 19.2.9, the patched release. |
+| [React Server Components remote code execution](https://github.com/advisories/GHSA-xqc2-xf4c-x3h3) (critical, patched October 2026) | The lockfile held an affected version. The public site runs no React server, so the published pages were not exposed. | React packages are on 19.2.9, the patched release. |
 | Hijacked npm releases with install scripts | The build uses several hundred packages. | Locked hashes, no install scripts, and a 7-day wait before new versions. |
 | [Hijacked Action tags](https://thehackernews.com/2026/03/trivy-security-scanner-github-actions.html) (Trivy, March 2026) | Workflows use only `actions/*`. | Every Action is pinned to a full commit SHA. All pins matched upstream tags on the review date. |
 | [Worm that plants AI agent settings](https://www.csoonline.com/article/4264509/shai-hulud-like-worm-targeting-ai-agents-via-github.html) (December 2026) | This repository is edited with AI agents. | No planted agent settings or unknown workflows were found on any pushed branch. Review such files as code. |
