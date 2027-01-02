@@ -502,29 +502,22 @@ function settlingWriter(publicFault: (call: { path: string; pass: number; elapse
     boundary: () => (storedCheckpoint as { boundary: { runId: number } }).boundary.runId };
 }
 
-test("post-success writer waits out a stale edge copy and then proves one complete public pass", async () => {
-  // December 27: the marker matched, then the inventory read of the same URL returned other bytes.
-  const seen = new Map<number, number>();
+test("post-success writer waits out an unavailable file and a stale edge copy, then proves complete public passes", async () => {
+  let markerReads = 0;
   const writer = settlingWriter(({ path, pass }) => {
+    if (pass === 1) return path === "sw.js" ? new Response("unavailable", { status: 503 }) : undefined;
     if (path !== "release.json" || pass > 2) return undefined;
-    seen.set(pass, (seen.get(pass) ?? 0) + 1);
-    return seen.get(pass) === 2 ? new Response("{}", { headers: { "content-type": "application/json" } }) : undefined;
+    // December 27: the marker matched, then the inventory read of the same URL returned other bytes.
+    markerReads += 1;
+    return markerReads === 2 ? new Response("{}", { headers: { "content-type": "application/json" } }) : undefined;
   });
   assert.equal(await writer.run(), "7".repeat(40));
   assert.equal(writer.boundary(), 11);
   assert.equal(writer.mutations(), 1);
   assert.equal(writer.waits.length, 2);
-  // Nothing carries over: the proposal and the append each end with marker, all five files, marker.
+  // Nothing carries over from the two failed passes: the proposal and the append each read marker, all five files, marker.
   const complete = ["release.json", ".nojekyll", "index.html", "release.json", "robots.txt", "sw.js", "release.json"];
-  assert.deepEqual(writer.reads.slice(-14), [...complete, ...complete]);
-});
-
-test("post-success writer recovers from one unavailable public file", async () => {
-  const writer = settlingWriter(({ path, pass }) => path === "sw.js" && pass === 1
-    ? new Response("unavailable", { status: 503 }) : undefined);
-  assert.equal(await writer.run(), "7".repeat(40));
-  assert.equal(writer.waits.length, 1);
-  assert.equal(writer.mutations(), 1);
+  assert.deepEqual(writer.reads, [...complete.slice(0, 6), ...complete.slice(0, 4), ...complete, ...complete]);
 });
 
 test("post-success writer never records a release the public site does not serve", async () => {
@@ -563,6 +556,7 @@ test("post-success writer spends one shared wait across its proposal and its app
   });
   await assert.rejects(writer.run(), /identity mismatch: sw\.js/);
   assert.equal(writer.mutations(), 0);
+  assert.ok(writer.elapsedMs() > 8 * 60_000, "the append must retry too");
   assert.ok(writer.elapsedMs() <= 12 * 60_000, "the append must not start a second full wait");
 });
 
