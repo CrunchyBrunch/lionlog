@@ -1462,7 +1462,7 @@ function publicationFixture(options: { driftPublic?: boolean; runId?: number; re
     }
     if (url.includes(`/actions/runs/${runId}/artifacts?`)) return json({ total_count: 1, artifacts: [{
       id: receiptArtifactId, name: `lionlog-pages-receipt-${runId}-1`, digest: artifactDigest,
-      expires_at: "2027-01-01T00:00:00.000Z", expired: false,
+      expires_at: "2099-01-01T00:00:00.000Z", expired: false,
       workflow_run: { id: runId, head_sha: sha, head_repository_id: 1_346_360_244 },
     }] });
     if (url.includes(`/actions/runs/${runId}/attempts/1/jobs?`)) return json({ total_count: 3, jobs: [
