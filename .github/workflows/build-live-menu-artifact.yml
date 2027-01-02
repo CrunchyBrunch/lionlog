@@ -62,7 +62,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
@@ -86,7 +86,7 @@ jobs:
         run: echo "manifest_digest=$(sha256sum work/pages-field-release/recovery-bundle/release-manifest.json | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Retain exact first-release recovery candidate before live preparation
         id: upload-recovery
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: lionlog-first-release-recovery-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: work/pages-field-release/recovery-bundle/
@@ -101,7 +101,7 @@ jobs:
           sourceDateFromIso(process.env.SERVICE_DATE ?? '')"
       - name: Restore versioned validated nutrition cache
         id: nutrition-cache-restore
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: work/psu-field-release-cache/lionlog.psu-nutrition.v2
           key: lionlog-psu-nutrition-v2-psu-html-v2-${{ inputs.service_date }}-${{ github.run_id }}
@@ -160,7 +160,7 @@ jobs:
         run: npm run validate:psu-release-cache
       - name: Retain immutable automatic upstream-attempt accounting
         if: always() && inputs.refresh_mode != 'manual' && steps.ingestion.outcome != 'skipped'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: lionlog-refresh-accounting-${{ github.run_id }}-${{ github.run_attempt }}
           path: work/psu-field-release/refresh-accounting.json
@@ -172,7 +172,7 @@ jobs:
           steps.ingestion.outcome != 'skipped' &&
           steps.nutrition-cache-validation.outcome == 'success' &&
           hashFiles('work/psu-field-release-cache/lionlog.psu-nutrition.v2/*.json') != ''
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: work/psu-field-release-cache/lionlog.psu-nutrition.v2
           key: lionlog-psu-nutrition-v2-psu-html-v2-${{ inputs.service_date }}-${{ github.run_id }}
@@ -184,7 +184,7 @@ jobs:
           hashFiles('work/psu-failure-fixture/menu.sanitized.html') != ''
         continue-on-error: true
         timeout-minutes: 1
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: lionlog-psu-failure-fixture-${{ github.run_id }}-${{ github.run_attempt }}
           path: work/psu-failure-fixture/menu.sanitized.html
@@ -238,7 +238,7 @@ jobs:
         run: echo "manifest_digest=$(sha256sum work/pages-field-release/live-bundle/release-manifest.json | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Retain immutable live candidate
         id: upload-live
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: lionlog-live-${{ inputs.service_date }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: work/pages-field-release/live-bundle/
@@ -255,7 +255,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
@@ -304,7 +304,7 @@ jobs:
           node --experimental-strip-types scripts/create-candidate-receipt.ts --manifest=work/pages-field-release/downloaded-live/release-manifest.json --artifact-metadata=work/pages-field-release/live-artifact.json --recorded-at="$RECORDED_AT" --output=work/pages-field-release/receipts/live.json "${EXTRA_ARGS[@]}"
           node --experimental-strip-types scripts/create-candidate-receipt.ts --manifest=work/pages-field-release/downloaded-recovery/release-manifest.json --artifact-metadata=work/pages-field-release/recovery-artifact.json --recorded-at="$RECORDED_AT" --output=work/pages-field-release/receipts/first-release-recovery.json "${EXTRA_ARGS[@]}"
       - name: Retain external candidate receipts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: lionlog-candidate-receipts-${{ github.run_id }}-${{ github.run_attempt }}
           path: work/pages-field-release/receipts/

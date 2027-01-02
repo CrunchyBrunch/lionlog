@@ -51,7 +51,7 @@ jobs:
         with:
           ref: ${{ vars.LIONLOG_PRODUCTION_SHA }}
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -102,7 +102,7 @@ jobs:
             --file=work/refresh-checkpoint/candidate/release-manifest.json > /dev/null
       - name: Mint repository-scoped publication App token
         id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
         with:
           client-id: ${{ vars.LIONLOG_PUBLICATION_APP_CLIENT_ID }}
           private-key: ${{ secrets.LIONLOG_PUBLICATION_APP_PRIVATE_KEY }}
