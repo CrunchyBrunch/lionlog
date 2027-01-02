@@ -1,10 +1,15 @@
 /** Dormant post-success checkpoint writer. Dispatch selects the approved production workflow revision. */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { LIONLOG_REPOSITORY } from "../infrastructure/publication/release-contract.ts";
-import { appendPublicationCheckpoint, loadPublicationCheckpoint, preparePublicationCheckpoint } from "./publication-checkpoint.ts";
+import { appendPublicationCheckpoint, loadPublicationCheckpoint, preparePublicationCheckpoint, type PublicSettle } from "./publication-checkpoint.ts";
 import { branchFromProductionRef } from "./supported-pages-release.ts";
+
+// GitHub Pages serves files with max-age=600, so an edge can return the previous release for ten minutes
+// after a deployment. Two more minutes cover the last pass. The writer job itself stops at 20 minutes.
+const PUBLIC_SETTLE_MS = 12 * 60_000;
 
 export function assertTrustedWriterEnvironment(value: {
   repository: string; eventName: string; workflowRef: string; ref: string; sha: string;
@@ -28,7 +33,7 @@ export function assertTrustedWriterEnvironment(value: {
 export async function advanceRefreshCheckpoint(options: {
   token: string; writerId: number; appSlug: string; productionRef: string; productionSha: string;
   expectedRunId: number; manifestBytes: Buffer; incidentHistory: unknown;
-  fetchImpl?: typeof fetch;
+  fetchImpl?: typeof fetch; clock?: Pick<PublicSettle, "now" | "sleep">;
 }): Promise<string> {
   if (!Buffer.isBuffer(options.manifestBytes)) throw new Error("Checkpoint manifest bytes are invalid.");
   const authority = { token: options.token, writerId: options.writerId, appSlug: options.appSlug,
@@ -41,12 +46,15 @@ export async function advanceRefreshCheckpoint(options: {
     throw new Error("Checkpoint advancement authority is invalid.");
   }
   branchFromProductionRef(authority.productionRef);
+  const { now, sleep } = options.clock ?? { now: () => performance.now(), sleep: (ms: number) => wait(ms) };
+  // The proposal and the append share one deadline, so the writer never waits twice.
+  const publicSettle: PublicSettle = { deadlineMs: now() + PUBLIC_SETTLE_MS, now, sleep };
   const previous = await loadPublicationCheckpoint({ token: authority.token,
     authorizedWriterId: authority.writerId, fetchImpl: authority.fetchImpl });
   const proposal = await preparePublicationCheckpoint({ token: authority.token,
     authorizedWriterId: authority.writerId, expectedParentSha: previous.commitSha,
     manifestBytes: authority.manifestBytes, incidentHistory: authority.incidentHistory,
-    previous: previous.checkpoint, productionRef: authority.productionRef, fetchImpl: authority.fetchImpl });
+    previous: previous.checkpoint, productionRef: authority.productionRef, fetchImpl: authority.fetchImpl, publicSettle });
   if (proposal.checkpoint.boundary.runId !== authority.expectedRunId
     || proposal.checkpoint.boundary.runAttempt !== 1
     || proposal.checkpoint.boundary.workflowSha !== authority.productionSha
@@ -57,7 +65,7 @@ export async function advanceRefreshCheckpoint(options: {
     authorizedWriterId: authority.writerId, authorizedAppSlug: authority.appSlug,
     expectedParentSha: previous.commitSha,
     manifestBytes: authority.manifestBytes, incidentHistory: authority.incidentHistory,
-    productionRef: authority.productionRef, fetchImpl: authority.fetchImpl,
+    productionRef: authority.productionRef, fetchImpl: authority.fetchImpl, publicSettle,
     expectedPublication: { runId: authority.expectedRunId, runAttempt: 1,
       workflowSha: authority.productionSha, sourceSha: authority.productionSha,
       manifestSha256: proposal.checkpoint.publication.manifestSha256,

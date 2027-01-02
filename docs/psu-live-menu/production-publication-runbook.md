@@ -86,7 +86,9 @@ Run `51033380150/1` deployed the December 22 closed-day release, then verificati
 
 ### Known-good release without a checkpoint
 
-The scheduler can stop after it dispatches a promotion that then succeeds. The public site is ahead of the signed checkpoint, and the next daily run stops at `Public predecessor differs from the authenticated checkpoint.` before it contacts PSU. Promotion `51564933491/1` did this on December 24: the scheduler rejected the run while it was between two jobs.
+The scheduler can stop after it dispatches a promotion that then succeeds. The public site is ahead of the signed checkpoint, and the next daily run stops at `Public predecessor differs from the authenticated checkpoint.` before it contacts PSU. Promotion `51564933491/1` did this on December 24: the scheduler rejected the run while it was between two jobs. Promotion `52094280568/1` did this on December 27: the checkpoint writer read one public file that did not match, and it stopped.
+
+GitHub Pages serves files with `max-age=600`, so an edge can return the previous release for some minutes after a deployment. The writer repeats the complete public check every 30 seconds for up to 12 minutes, and then fails. It never records a release that the public site does not serve in one complete pass. The final gate before a submission still makes one pass only.
 
 This is not a receiptless publication. Do not add an incident record. If the promotion concluded `success` on attempt 1, its receipt is `knownGood`, and no later promotion exists, finish the sequence with its own last step:
 

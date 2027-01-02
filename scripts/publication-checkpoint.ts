@@ -126,6 +126,14 @@ export interface PublicationCheckpoint {
 const checkpointBrand: unique symbol = Symbol("verified publication checkpoint");
 export type VerifiedPublicationCheckpoint = PublicationCheckpoint & { readonly [checkpointBrand]: string };
 
+/** Lets a caller repeat the anonymous public check until a deadline. Without it, one failed pass is final. */
+export interface PublicSettle {
+  readonly deadlineMs: number;
+  readonly now: () => number;
+  readonly sleep: (ms: number) => Promise<void>;
+}
+const PUBLIC_SETTLE_INTERVAL_MS = 30_000;
+
 type PublicIdentity = Pick<PublicationCheckpoint["publication"], "releaseId" | "sourceSha" | "manifestSha256">;
 
 const publicProofBrand: unique symbol = Symbol("verified checkpoint public inventory");
@@ -488,6 +496,7 @@ export async function appendPublicationCheckpoint(options: {
   manifestBytes: Buffer; incidentHistory: unknown; expectedParentSha: string;
   token: string; authorizedWriterId: number; authorizedAppSlug: string; fetchImpl?: typeof fetch; now?: Date;
   productionRef?: string;
+  publicSettle?: PublicSettle;
   expectedPublication?: { runId: number; runAttempt: number; workflowSha: string; sourceSha: string;
     manifestSha256: string; releaseId: string; candidateArtifactId: number; candidateArtifactDigest: string };
 }): Promise<string> {
@@ -521,7 +530,7 @@ export async function appendPublicationCheckpoint(options: {
   if (current.commitSha !== expectedParentSha) throw new Error("Checkpoint expected parent is stale.");
   const prepared = await preparePublicationCheckpoint({ token, authorizedWriterId, expectedParentSha,
     manifestBytes, incidentHistory, now, previous: current.checkpoint, fetchImpl,
-    productionRef: options.productionRef });
+    productionRef: options.productionRef, publicSettle: options.publicSettle });
   if (prepared.checkpoint.stateParentSha !== expectedParentSha || prepared.checkpoint.writerId !== authorizedWriterId) {
     throw new Error("Checkpoint prepared authority differs from the authenticated parent.");
   }
@@ -610,6 +619,7 @@ export async function preparePublicationCheckpoint(options: {
   manifestBytes: Buffer; incidentHistory: unknown; previous?: VerifiedPublicationCheckpoint;
   fetchImpl?: typeof fetch; now?: Date;
   productionRef?: string;
+  publicSettle?: PublicSettle;
   reviewedEmptyPagesStatusBootstrap?: boolean;
 }): Promise<{ checkpoint: PublicationCheckpoint; receiptBytes: Buffer }> {
   const productionBranch = options.productionRef ? branchFromProductionRef(options.productionRef) : "main";
@@ -717,13 +727,28 @@ export async function preparePublicationCheckpoint(options: {
   validatePublicationCheckpoint({ checkpoint: structuredClone(checkpoint), receiptBytes,
     state: { commitSha: options.expectedParentSha, parentSha: options.expectedParentSha,
       writerId: options.authorizedWriterId, verified: true }, authorizedWriterId: options.authorizedWriterId });
-  await verifyCheckpointPublic(checkpoint.publication, options.manifestBytes, fetchImpl);
+  await verifyCheckpointPublic(checkpoint.publication, options.manifestBytes, fetchImpl, options.publicSettle);
   assertReviewedEmptyPagesStatusBoundary(attempts, checkpoint);
   return { checkpoint, receiptBytes };
 }
 
-async function verifyCheckpointPublic(publication: PublicIdentity, manifestBytes: Buffer, fetchImpl: typeof fetch): Promise<void> {
+/** Repeats only public GETs. Every attempt is a complete pass, so no result carries over from a failed one. */
+async function verifyCheckpointPublic(publication: PublicIdentity, manifestBytes: Buffer, fetchImpl: typeof fetch,
+  settle?: PublicSettle): Promise<void> {
   const manifest = assertCheckpointManifestBytes(publication, manifestBytes);
+  for (;;) {
+    try {
+      return await verifyPublicPass(manifest, fetchImpl);
+    } catch (error) {
+      if (!settle || settle.now() + PUBLIC_SETTLE_INTERVAL_MS > settle.deadlineMs) throw error;
+      console.warn(error instanceof Error ? error.message : "Public check failed.",
+        "Repeating the complete public check in", PUBLIC_SETTLE_INTERVAL_MS, "ms.");
+      await settle.sleep(PUBLIC_SETTLE_INTERVAL_MS);
+    }
+  }
+}
+
+async function verifyPublicPass(manifest: ReturnType<typeof assertCheckpointManifestBytes>, fetchImpl: typeof fetch): Promise<void> {
   const before = await observePublicRelease(fetchImpl);
   if (before.state !== "present" || before.releaseId !== manifest.releaseId) {
     throw new Error("Checkpoint public marker drifted before inventory verification.");
