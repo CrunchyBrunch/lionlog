@@ -456,6 +456,116 @@ test("post-success writer rejects a newer recollected boundary before any state 
   }
 });
 
+/** A post-success writer run against scripted public reads, with a clock that moves only when the writer waits. */
+function settlingWriter(publicFault: (call: { path: string; pass: number; elapsedMs: number }) => Response | undefined) {
+  const fixture = publicationFixture({ runId: 11, releaseIdValue: "f".repeat(64), sourceShaValue: sha });
+  let tip = state.commitSha;
+  let parent = state.parentSha;
+  let storedCheckpoint: unknown = checkpoint;
+  let storedReceipt = receiptBytes;
+  let storedManifest: Buffer | undefined;
+  let mutations = 0;
+  let elapsedMs = 0;
+  const waits: number[] = [];
+  const reads: string[] = [];
+  const stateApi = stateFetch({ commitSha: () => tip, parentSha: () => parent,
+    checkpointValue: () => storedCheckpoint, receiptBytes: () => storedReceipt, manifestBytes: () => storedManifest,
+    onGraphql(body) {
+      mutations += 1;
+      const additions = (body.variables as { input: { fileChanges: { additions: Array<{ contents: string }> } } }).input.fileChanges.additions;
+      storedCheckpoint = JSON.parse(Buffer.from(additions[0].contents, "base64").toString("utf8"));
+      storedReceipt = Buffer.from(additions[1].contents, "base64");
+      storedManifest = Buffer.from(additions[2].contents, "base64");
+      parent = tip;
+      tip = "7".repeat(40);
+      return json({ data: { createCommitOnBranch: { commit: { oid: tip } } } });
+    } });
+  const site = "https://crunchybrunch.github.io/lionlog/";
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = String(input);
+    if (url.startsWith(site)) {
+      const path = url.slice(site.length);
+      reads.push(path);
+      const fault = publicFault({ path, pass: waits.length + 1, elapsedMs });
+      if (!fault) return fixture.fetchImpl(input, init);
+      Object.defineProperty(fault, "url", { value: url });
+      return fault;
+    }
+    return url.includes("/actions/") ? fixture.fetchImpl(input, init) : stateApi(input, init);
+  };
+  const run = () => advanceRefreshCheckpoint({ token: "fixture", writerId: 123, appSlug: "lionlog-publication",
+    productionRef: "refs/heads/lionlog-production", productionSha: sha, expectedRunId: 11,
+    manifestBytes: fixture.manifestBytes,
+    incidentHistory: { historyVersion: "lionlog.pages-incident-history.v1", incidents: [] }, fetchImpl,
+    clock: { now: () => elapsedMs, sleep: async (ms) => { waits.push(ms); elapsedMs += ms; } } });
+  return { run, waits, reads, mutations: () => mutations, elapsedMs: () => elapsedMs,
+    boundary: () => (storedCheckpoint as { boundary: { runId: number } }).boundary.runId };
+}
+
+test("post-success writer waits out a stale edge copy and then proves one complete public pass", async () => {
+  // December 27: the marker matched, then the inventory read of the same URL returned other bytes.
+  const seen = new Map<number, number>();
+  const writer = settlingWriter(({ path, pass }) => {
+    if (path !== "release.json" || pass > 2) return undefined;
+    seen.set(pass, (seen.get(pass) ?? 0) + 1);
+    return seen.get(pass) === 2 ? new Response("{}", { headers: { "content-type": "application/json" } }) : undefined;
+  });
+  assert.equal(await writer.run(), "7".repeat(40));
+  assert.equal(writer.boundary(), 11);
+  assert.equal(writer.mutations(), 1);
+  assert.equal(writer.waits.length, 2);
+  // Nothing carries over: the proposal and the append each end with marker, all five files, marker.
+  const complete = ["release.json", ".nojekyll", "index.html", "release.json", "robots.txt", "sw.js", "release.json"];
+  assert.deepEqual(writer.reads.slice(-14), [...complete, ...complete]);
+});
+
+test("post-success writer recovers from one unavailable public file", async () => {
+  const writer = settlingWriter(({ path, pass }) => path === "sw.js" && pass === 1
+    ? new Response("unavailable", { status: 503 }) : undefined);
+  assert.equal(await writer.run(), "7".repeat(40));
+  assert.equal(writer.waits.length, 1);
+  assert.equal(writer.mutations(), 1);
+});
+
+test("post-success writer never records a release the public site does not serve", async () => {
+  const writer = settlingWriter(({ path }) => path === "sw.js" ? new Response("other") : undefined);
+  await assert.rejects(writer.run(), /identity mismatch: sw\.js/);
+  assert.equal(writer.mutations(), 0);
+  assert.equal(writer.boundary(), 10);
+  // Pages serves files with max-age=600, and the writer job stops at 20 minutes.
+  assert.ok(writer.elapsedMs() >= 10 * 60_000, "the wait must outlast one Pages cache lifetime");
+  assert.ok(writer.elapsedMs() <= 12 * 60_000, "the wait must end well inside the job timeout");
+});
+
+test("post-success writer rejects a pass whose closing marker names another release", async () => {
+  // Every pass reads the marker three times: before, in the inventory and after.
+  let markerReads = 0;
+  const writer = settlingWriter(({ path }) => {
+    if (path !== "release.json") return undefined;
+    markerReads += 1;
+    return markerReads % 3 !== 0 ? undefined : new Response(JSON.stringify({
+      markerVersion: "lionlog.pages-release-marker.v1", releaseId, releaseKind: "first-release-recovery",
+      sourceCommitSha: sha, serviceDate: null, catalogSha256: null, shellRevision: sha,
+      generatedAt: "2026-10-13T12:00:00.000Z",
+    }), { headers: { "content-type": "application/json" } });
+  });
+  await assert.rejects(writer.run(), /drifted during inventory verification/);
+  assert.equal(writer.mutations(), 0);
+});
+
+test("post-success writer spends one shared wait across its proposal and its append", async () => {
+  // The proposal settles late; the append then sees the site regress for good.
+  let proposals = 0;
+  const writer = settlingWriter(({ path, elapsedMs }) => {
+    if (elapsedMs < 8 * 60_000) return path === "index.html" ? new Response("stale") : undefined;
+    if (path === "sw.js") proposals += 1;
+    return path === "sw.js" && proposals > 1 ? new Response("other") : undefined;
+  });
+  await assert.rejects(writer.run(), /identity mismatch: sw\.js/);
+  assert.equal(writer.mutations(), 0);
+  assert.ok(writer.elapsedMs() <= 12 * 60_000, "the append must not start a second full wait");
+});
+
 test("writer authority accepts only first-attempt dispatch on the approved production workflow revision", () => {
   const valid = { repository: "CrunchyBrunch/lionlog", eventName: "workflow_dispatch",
     workflowRef: "CrunchyBrunch/lionlog/.github/workflows/advance-refresh-checkpoint.yml@refs/heads/lionlog-production",
@@ -1462,7 +1572,7 @@ function publicationFixture(options: { driftPublic?: boolean; runId?: number; re
     }
     if (url.includes(`/actions/runs/${runId}/artifacts?`)) return json({ total_count: 1, artifacts: [{
       id: receiptArtifactId, name: `lionlog-pages-receipt-${runId}-1`, digest: artifactDigest,
-      expires_at: "2027-01-01T00:00:00.000Z", expired: false,
+      expires_at: "2099-01-01T00:00:00.000Z", expired: false,
       workflow_run: { id: runId, head_sha: sha, head_repository_id: 1_346_360_244 },
     }] });
     if (url.includes(`/actions/runs/${runId}/attempts/1/jobs?`)) return json({ total_count: 3, jobs: [

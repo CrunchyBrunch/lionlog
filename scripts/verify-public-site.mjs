@@ -13,10 +13,10 @@ export async function verifyPublicSite({ manifest, fetchImpl = fetch }) {
     const url = new URL(entry.path, `${EXPECTED_ORIGIN}${EXPECTED_BASE}`);
     if (url.origin !== EXPECTED_ORIGIN || !url.pathname.startsWith(EXPECTED_BASE)) throw new Error("Public inventory URL escaped the target.");
     const response = await fetchImpl(url, { cache: "no-store", redirect: "error", headers: { "cache-control": "no-cache" }, signal: AbortSignal.timeout(15_000) });
-    if (!response.ok || response.redirected) throw new Error(`Public release file is unavailable: ${entry.path}`);
+    if (!response.ok || response.redirected) throw new Error(`Public release file is unavailable: ${entry.path} (HTTP ${response.status}).`);
     const bytes = Buffer.from(await response.arrayBuffer());
     if (bytes.byteLength !== entry.bytes || createHash("sha256").update(bytes).digest("hex") !== entry.sha256) {
-      throw new Error(`Public release file identity mismatch: ${entry.path}`);
+      throw new Error(`Public release file identity mismatch: ${entry.path} (age ${response.headers.get("age")}, last-modified ${response.headers.get("last-modified")}).`);
     }
   }
   return { verifiedFiles: manifest.site.inventory.length, releaseId: manifest.releaseId };

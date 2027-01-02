@@ -835,7 +835,7 @@ test("receipt artifact expiry is canonicalized only from a valid GitHub UTC time
   const receiptZip = createStoredZip([{ path: "pages-receipt.json", data: Buffer.from("{}") }]);
   const artifact = {
     id: 9001, name: `lionlog-pages-receipt-${runId}-1`, digest: `sha256:${sha256(receiptZip)}`,
-    expired: false, expires_at: "2026-12-30T17:38:26Z",
+    expired: false, expires_at: "2099-12-30T17:38:26Z",
     workflow_run: { id: runId, head_sha: "3d5181c962486aa25345f4f16fbdd75932e0d831", head_repository_id: 1_346_360_244 },
   };
   const collect = (expiry: string) => {
@@ -852,9 +852,9 @@ test("receipt artifact expiry is canonicalized only from a valid GitHub UTC time
     });
   };
   const evidence = await collect(artifact.expires_at);
-  assert.equal(evidence[0].receipt?.artifactExpiresAt, "2026-12-30T17:38:26.000Z");
-  await assert.rejects(() => collect("2026-12-30T17:38:26.1234Z"), /expiry/);
-  await assert.rejects(() => collect("2026-02-30T17:38:26Z"), /expiry/);
+  assert.equal(evidence[0].receipt?.artifactExpiresAt, "2099-12-30T17:38:26.000Z");
+  await assert.rejects(() => collect("2099-12-30T17:38:26.1234Z"), /expiry/);
+  await assert.rejects(() => collect("2099-02-30T17:38:26Z"), /expiry/);
 });
 
 test("incident collection rejects every unknown or altered job and step before projection", async () => {
